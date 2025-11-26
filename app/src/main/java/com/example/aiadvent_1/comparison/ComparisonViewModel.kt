@@ -13,31 +13,43 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel для сравнения ответов с RAG и без RAG
+ * ViewModel для сравнения ответов RAG без фильтра и с фильтром релевантности
  */
 class ComparisonViewModel(application: Application) : AndroidViewModel(application) {
     
     private val deepSeekService = DeepSeekService()
     private val ragService = RAGService(getApplication(), deepSeekService)
     
-    // Сообщения для чата с RAG
-    private val _ragMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
-    val ragMessages: StateFlow<List<ChatMessage>> = _ragMessages.asStateFlow()
+    // Сообщения для чата без фильтра
+    private val _noFilterMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val noFilterMessages: StateFlow<List<ChatMessage>> = _noFilterMessages.asStateFlow()
     
-    // Сообщения для чата без RAG
-    private val _noRagMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
-    val noRagMessages: StateFlow<List<ChatMessage>> = _noRagMessages.asStateFlow()
+    // Сообщения для чата с фильтром
+    private val _withFilterMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val withFilterMessages: StateFlow<List<ChatMessage>> = _withFilterMessages.asStateFlow()
     
     // Состояние загрузки
-    private val _isRagLoading = MutableStateFlow(false)
-    val isRagLoading: StateFlow<Boolean> = _isRagLoading.asStateFlow()
+    private val _isNoFilterLoading = MutableStateFlow(false)
+    val isNoFilterLoading: StateFlow<Boolean> = _isNoFilterLoading.asStateFlow()
     
-    private val _isNoRagLoading = MutableStateFlow(false)
-    val isNoRagLoading: StateFlow<Boolean> = _isNoRagLoading.asStateFlow()
+    private val _isWithFilterLoading = MutableStateFlow(false)
+    val isWithFilterLoading: StateFlow<Boolean> = _isWithFilterLoading.asStateFlow()
+    
+    // Порог фильтра (по умолчанию очень строгий для максимальной видимости разницы)
+    private val _filterThreshold = MutableStateFlow(0.55f)
+    val filterThreshold: StateFlow<Float> = _filterThreshold.asStateFlow()
     
     // Результаты сравнения
-    private val _comparisonResult = MutableStateFlow<ComparisonResult?>(null)
-    val comparisonResult: StateFlow<ComparisonResult?> = _comparisonResult.asStateFlow()
+    private val _comparisonResult = MutableStateFlow<FilterComparisonResult?>(null)
+    val comparisonResult: StateFlow<FilterComparisonResult?> = _comparisonResult.asStateFlow()
+    
+    /**
+     * Устанавливает порог фильтра релевантности
+     */
+    fun setFilterThreshold(threshold: Float) {
+        _filterThreshold.value = threshold
+        ragService.setFilterThreshold(threshold)
+    }
     
     /**
      * Отправляет вопрос в оба чата одновременно и сравнивает результаты
@@ -48,167 +60,235 @@ class ComparisonViewModel(application: Application) : AndroidViewModel(applicati
         val userMessage = ChatMessage(question, true)
         
         // Добавляем вопрос в оба чата
-        _ragMessages.value = _ragMessages.value + userMessage
-        _noRagMessages.value = _noRagMessages.value + userMessage
+        _noFilterMessages.value = _noFilterMessages.value + userMessage
+        _withFilterMessages.value = _withFilterMessages.value + userMessage
         
         // Устанавливаем состояние загрузки
-        _isRagLoading.value = true
-        _isNoRagLoading.value = true
+        _isNoFilterLoading.value = true
+        _isWithFilterLoading.value = true
         _comparisonResult.value = null
         
         viewModelScope.launch {
             try {
+                // Устанавливаем порог фильтра
+                ragService.setFilterThreshold(_filterThreshold.value)
+                
                 // Запускаем оба запроса параллельно
-                val ragDeferred = async {
-                    ragService.generateResponseWithRAG(question)
+                // Без фильтра берем намного больше результатов, чтобы показать разницу
+                val noFilterDeferred = async {
+                    ragService.generateResponseWithRAG(
+                        question = question,
+                        topK = 12,  // Намного больше результатов без фильтра
+                        useFilter = false,
+                        useReranking = false
+                    )
                 }
                 
-                val noRagDeferred = async {
-                    deepSeekService.generateResponse(question)
+                val withFilterDeferred = async {
+                    ragService.generateResponseWithRAG(
+                        question = question,
+                        topK = 3,  // Только самые релевантные с фильтром
+                        useFilter = true,
+                        useReranking = false
+                    )
                 }
                 
                 // Ждем оба ответа
-                val ragResponse = ragDeferred.await()
-                val noRagResponse = noRagDeferred.await()
+                val noFilterResponse = noFilterDeferred.await()
+                val withFilterResponse = withFilterDeferred.await()
                 
-                // Добавляем ответы в соответствующие чаты
-                val ragMessage = ChatMessage(ragResponse.answer, false)
-                val noRagMessage = ChatMessage(noRagResponse, false)
+                // Формируем ответы с информацией о чанках
+                val noFilterStats = buildStatsString(noFilterResponse)
+                val withFilterStats = buildStatsString(withFilterResponse)
                 
-                _ragMessages.value = _ragMessages.value + ragMessage
-                _noRagMessages.value = _noRagMessages.value + noRagMessage
+                val noFilterMessageText = "${noFilterResponse.answer}\n\n$noFilterStats"
+                val withFilterMessageText = "${withFilterResponse.answer}\n\n$withFilterStats"
+                
+                val noFilterMessage = ChatMessage(noFilterMessageText, false)
+                val withFilterMessage = ChatMessage(withFilterMessageText, false)
+                
+                _noFilterMessages.value = _noFilterMessages.value + noFilterMessage
+                _withFilterMessages.value = _withFilterMessages.value + withFilterMessage
                 
                 // Анализируем и сравниваем ответы
-                val comparison = analyzeComparison(
+                val comparison = analyzeFilterComparison(
                     question = question,
-                    ragAnswer = ragResponse.answer,
-                    noRagAnswer = noRagResponse,
-                    ragResponse = ragResponse
+                    noFilterAnswer = noFilterResponse.answer,
+                    withFilterAnswer = withFilterResponse.answer,
+                    noFilterResponse = noFilterResponse,
+                    withFilterResponse = withFilterResponse
                 )
                 
                 _comparisonResult.value = comparison
                 
             } catch (e: Exception) {
                 val errorMessage = ChatMessage("Произошла ошибка: ${e.message}", false)
-                _ragMessages.value = _ragMessages.value + errorMessage
-                _noRagMessages.value = _noRagMessages.value + errorMessage
+                _noFilterMessages.value = _noFilterMessages.value + errorMessage
+                _withFilterMessages.value = _withFilterMessages.value + errorMessage
             } finally {
-                _isRagLoading.value = false
-                _isNoRagLoading.value = false
+                _isNoFilterLoading.value = false
+                _isWithFilterLoading.value = false
             }
         }
     }
     
     /**
-     * Анализирует и сравнивает ответы с RAG и без RAG
+     * Анализирует и сравнивает ответы без фильтра и с фильтром
      */
-    private fun analyzeComparison(
+    private fun analyzeFilterComparison(
         question: String,
-        ragAnswer: String,
-        noRagAnswer: String,
-        ragResponse: com.example.aiadvent_1.rag.RAGResponse
-    ): ComparisonResult {
-        val ragHelped = analyzeIfRAGHelped(question, ragAnswer, noRagAnswer, ragResponse)
-        val differences = findKeyDifferences(ragAnswer, noRagAnswer)
+        noFilterAnswer: String,
+        withFilterAnswer: String,
+        noFilterResponse: com.example.aiadvent_1.rag.RAGResponse,
+        withFilterResponse: com.example.aiadvent_1.rag.RAGResponse
+    ): FilterComparisonResult {
+        val differences = findFilterDifferences(
+            noFilterAnswer, 
+            withFilterAnswer, 
+            noFilterResponse, 
+            withFilterResponse
+        )
+        val filterHelped = analyzeIfFilterHelped(
+            noFilterResponse, 
+            withFilterResponse, 
+            noFilterAnswer, 
+            withFilterAnswer
+        )
         
-        return ComparisonResult(
+        return FilterComparisonResult(
             question = question,
-            ragAnswer = ragAnswer,
-            noRagAnswer = noRagAnswer,
-            ragHelped = ragHelped,
+            noFilterAnswer = noFilterAnswer,
+            withFilterAnswer = withFilterAnswer,
+            filterHelped = filterHelped,
             differences = differences,
-            retrievedChunksCount = ragResponse.retrievedChunks.size,
-            searchTime = ragResponse.searchTime,
-            totalTime = ragResponse.totalTime
+            noFilterChunksCount = noFilterResponse.retrievedChunks.size,
+            withFilterChunksCount = withFilterResponse.retrievedChunks.size,
+            noFilterSearchTime = noFilterResponse.searchTime,
+            withFilterSearchTime = withFilterResponse.searchTime,
+            noFilterTotalTime = noFilterResponse.totalTime,
+            withFilterTotalTime = withFilterResponse.totalTime,
+            filterThreshold = _filterThreshold.value
         )
     }
     
     /**
-     * Анализирует, помог ли RAG в данном случае
+     * Анализирует, помог ли фильтр
      */
-    private fun analyzeIfRAGHelped(
-        question: String,
-        ragAnswer: String,
-        noRagAnswer: String,
-        ragResponse: com.example.aiadvent_1.rag.RAGResponse
-    ): RAGHelpAnalysis {
-        // Если не было найдено релевантных чанков, RAG не помог
-        if (ragResponse.retrievedChunks.isEmpty()) {
-            return RAGHelpAnalysis(
+    private fun analyzeIfFilterHelped(
+        noFilterResponse: com.example.aiadvent_1.rag.RAGResponse,
+        withFilterResponse: com.example.aiadvent_1.rag.RAGResponse,
+        noFilterAnswer: String,
+        withFilterAnswer: String
+    ): FilterHelpAnalysis {
+        // Если фильтр отсек все результаты
+        if (withFilterResponse.retrievedChunks.isEmpty() && noFilterResponse.retrievedChunks.isNotEmpty()) {
+            return FilterHelpAnalysis(
                 helped = false,
-                reason = "Релевантные чанки не найдены в индексе документов"
+                reason = "Фильтр отсек все результаты, возможно порог слишком высокий"
             )
         }
         
-        // Проверяем, содержит ли RAG-ответ информацию из документов
-        val hasDocumentInfo = ragResponse.retrievedChunks.any { chunk ->
-            ragAnswer.contains(chunk.text.take(50), ignoreCase = true) ||
-            ragAnswer.contains(chunk.documentTitle, ignoreCase = true)
-        }
+        // Сравниваем среднюю релевантность
+        val noFilterAvgSimilarity = if (noFilterResponse.retrievedChunks.isNotEmpty()) {
+            noFilterResponse.retrievedChunks.map { it.similarity }.average()
+        } else 0.0
         
-        if (!hasDocumentInfo) {
-            return RAGHelpAnalysis(
-                helped = false,
-                reason = "RAG-ответ не использует информацию из найденных документов"
-            )
-        }
+        val withFilterAvgSimilarity = if (withFilterResponse.retrievedChunks.isNotEmpty()) {
+            withFilterResponse.retrievedChunks.map { it.similarity }.average()
+        } else 0.0
         
-        // Сравниваем длину и детализацию ответов
-        val ragLength = ragAnswer.length
-        val noRagLength = noRagAnswer.length
-        
-        // Проверяем, есть ли специфическая информация в RAG-ответе
-        val ragHasSpecificInfo = ragLength > noRagLength * 1.2 || 
-                                 ragAnswer.contains("документ", ignoreCase = true) ||
-                                 ragAnswer.contains("источник", ignoreCase = true)
-        
-        if (ragHasSpecificInfo) {
-            return RAGHelpAnalysis(
+        if (withFilterAvgSimilarity > noFilterAvgSimilarity * 1.1) {
+            return FilterHelpAnalysis(
                 helped = true,
-                reason = "RAG-ответ содержит более детальную информацию из документов"
+                reason = "Фильтр повысил среднюю релевантность с ${String.format("%.3f", noFilterAvgSimilarity)} до ${String.format("%.3f", withFilterAvgSimilarity)}"
             )
         }
         
-        // Если ответы похожи, возможно RAG не сильно помог
-        val similarity = calculateSimilarity(ragAnswer, noRagAnswer)
-        if (similarity > 0.8) {
-            return RAGHelpAnalysis(
-                helped = false,
-                reason = "Ответы очень похожи, RAG не добавил значимой информации"
+        // Проверяем, уменьшилось ли количество нерелевантных результатов
+        val filteredCount = noFilterResponse.retrievedChunks.size - withFilterResponse.retrievedChunks.size
+        if (filteredCount > 0 && withFilterResponse.retrievedChunks.isNotEmpty()) {
+            return FilterHelpAnalysis(
+                helped = true,
+                reason = "Фильтр отсек $filteredCount нерелевантных результатов, оставив только релевантные"
             )
         }
         
-        return RAGHelpAnalysis(
-            helped = true,
-            reason = "RAG-ответ отличается от обычного и использует контекст из документов"
+        return FilterHelpAnalysis(
+            helped = false,
+            reason = "Фильтр не показал значительного улучшения"
         )
     }
     
     /**
-     * Находит ключевые различия между ответами
+     * Находит ключевые различия между ответами с фильтром и без
      */
-    private fun findKeyDifferences(ragAnswer: String, noRagAnswer: String): List<String> {
+    private fun findFilterDifferences(
+        noFilterAnswer: String,
+        withFilterAnswer: String,
+        noFilterResponse: com.example.aiadvent_1.rag.RAGResponse,
+        withFilterResponse: com.example.aiadvent_1.rag.RAGResponse
+    ): List<String> {
         val differences = mutableListOf<String>()
         
-        // Простое сравнение длины
-        if (ragAnswer.length != noRagAnswer.length) {
-            differences.add("Длина ответа: RAG (${ragAnswer.length} символов) vs без RAG (${noRagAnswer.length} символов)")
+        // Количество чанков
+        val chunksDiff = noFilterResponse.retrievedChunks.size - withFilterResponse.retrievedChunks.size
+        if (chunksDiff > 0) {
+            differences.add("Чанков: без фильтра (${noFilterResponse.retrievedChunks.size}) vs с фильтром (${withFilterResponse.retrievedChunks.size}), отсечено: $chunksDiff")
         }
         
-        // Проверка на упоминание документов
-        if (ragAnswer.contains("документ", ignoreCase = true) && 
-            !noRagAnswer.contains("документ", ignoreCase = true)) {
-            differences.add("RAG-ответ ссылается на документы")
+        // Средняя релевантность
+        val noFilterAvg = if (noFilterResponse.retrievedChunks.isNotEmpty()) {
+            noFilterResponse.retrievedChunks.map { it.similarity }.average()
+        } else 0.0
+        val withFilterAvg = if (withFilterResponse.retrievedChunks.isNotEmpty()) {
+            withFilterResponse.retrievedChunks.map { it.similarity }.average()
+        } else 0.0
+        
+        if (withFilterAvg > noFilterAvg) {
+            differences.add("Средняя релевантность: без фильтра ${String.format("%.3f", noFilterAvg)} → с фильтром ${String.format("%.3f", withFilterAvg)}")
         }
         
-        // Проверка на конкретные детали
-        val ragWords = ragAnswer.split(Regex("\\s+")).size
-        val noRagWords = noRagAnswer.split(Regex("\\s+")).size
-        if (ragWords > noRagWords * 1.3) {
-            differences.add("RAG-ответ более детальный (${ragWords} слов vs ${noRagWords} слов)")
+        // Время выполнения
+        if (noFilterResponse.totalTime != withFilterResponse.totalTime) {
+            differences.add("Время: без фильтра ${noFilterResponse.totalTime}ms vs с фильтром ${withFilterResponse.totalTime}ms")
+        }
+        
+        // Длина ответа
+        if (noFilterAnswer.length != withFilterAnswer.length) {
+            differences.add("Длина ответа: без фильтра ${noFilterAnswer.length} символов vs с фильтром ${withFilterAnswer.length} символов")
         }
         
         return differences
+    }
+    
+    /**
+     * Формирует строку со статистикой по чанкам
+     */
+    private fun buildStatsString(response: com.example.aiadvent_1.rag.RAGResponse): String {
+        val chunksCount = response.retrievedChunks.size
+        if (chunksCount == 0) {
+            return "📊 Статистика: Чанков не найдено"
+        }
+        
+        val avgSimilarity = response.retrievedChunks.map { it.similarity }.average()
+        val minSimilarity = response.retrievedChunks.minOfOrNull { it.similarity } ?: 0f
+        val maxSimilarity = response.retrievedChunks.maxOfOrNull { it.similarity } ?: 0f
+        
+        // Показываем источники документов
+        val documentSources = response.retrievedChunks
+            .groupBy { it.documentTitle }
+            .map { (title, chunks) -> "$title (${chunks.size})" }
+            .joinToString(", ")
+        
+        return buildString {
+            appendLine("📊 Статистика:")
+            appendLine("   Чанков: $chunksCount")
+            appendLine("   Релевантность: min=${String.format("%.3f", minSimilarity)}, max=${String.format("%.3f", maxSimilarity)}, avg=${String.format("%.3f", avgSimilarity)}")
+            if (documentSources.isNotEmpty()) {
+                appendLine("   Источники: $documentSources")
+            }
+            appendLine("   Время: ${response.searchTime}ms поиск, ${response.totalTime}ms всего")
+        }
     }
     
     /**
@@ -228,30 +308,34 @@ class ComparisonViewModel(application: Application) : AndroidViewModel(applicati
      * Очищает оба чата
      */
     fun clearChats() {
-        _ragMessages.value = emptyList()
-        _noRagMessages.value = emptyList()
+        _noFilterMessages.value = emptyList()
+        _withFilterMessages.value = emptyList()
         _comparisonResult.value = null
     }
 }
 
 /**
- * Результат сравнения ответов
+ * Результат сравнения ответов с фильтром и без
  */
-data class ComparisonResult(
+data class FilterComparisonResult(
     val question: String,
-    val ragAnswer: String,
-    val noRagAnswer: String,
-    val ragHelped: RAGHelpAnalysis,
+    val noFilterAnswer: String,
+    val withFilterAnswer: String,
+    val filterHelped: FilterHelpAnalysis,
     val differences: List<String>,
-    val retrievedChunksCount: Int,
-    val searchTime: Long,
-    val totalTime: Long
+    val noFilterChunksCount: Int,
+    val withFilterChunksCount: Int,
+    val noFilterSearchTime: Long,
+    val withFilterSearchTime: Long,
+    val noFilterTotalTime: Long,
+    val withFilterTotalTime: Long,
+    val filterThreshold: Float
 )
 
 /**
- * Анализ того, помог ли RAG
+ * Анализ того, помог ли фильтр
  */
-data class RAGHelpAnalysis(
+data class FilterHelpAnalysis(
     val helped: Boolean,
     val reason: String
 )

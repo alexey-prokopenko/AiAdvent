@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,24 +30,26 @@ fun ComparisonScreen(
     modifier: Modifier = Modifier,
     viewModel: ComparisonViewModel = viewModel()
 ) {
-    val ragMessages by viewModel.ragMessages.collectAsState()
-    val noRagMessages by viewModel.noRagMessages.collectAsState()
-    val isRagLoading by viewModel.isRagLoading.collectAsState()
-    val isNoRagLoading by viewModel.isNoRagLoading.collectAsState()
+    val noFilterMessages by viewModel.noFilterMessages.collectAsState()
+    val withFilterMessages by viewModel.withFilterMessages.collectAsState()
+    val isNoFilterLoading by viewModel.isNoFilterLoading.collectAsState()
+    val isWithFilterLoading by viewModel.isWithFilterLoading.collectAsState()
+    val filterThreshold by viewModel.filterThreshold.collectAsState()
     
-    val ragListState = rememberLazyListState()
-    val noRagListState = rememberLazyListState()
+    val noFilterListState = rememberLazyListState()
+    val withFilterListState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
+    var showThresholdDialog by remember { mutableStateOf(false) }
     
-    LaunchedEffect(ragMessages.size) {
-        if (ragMessages.isNotEmpty()) {
-            ragListState.animateScrollToItem(ragMessages.size - 1)
+    LaunchedEffect(noFilterMessages.size) {
+        if (noFilterMessages.isNotEmpty()) {
+            noFilterListState.animateScrollToItem(noFilterMessages.size - 1)
         }
     }
     
-    LaunchedEffect(noRagMessages.size) {
-        if (noRagMessages.isNotEmpty()) {
-            noRagListState.animateScrollToItem(noRagMessages.size - 1)
+    LaunchedEffect(withFilterMessages.size) {
+        if (withFilterMessages.isNotEmpty()) {
+            withFilterListState.animateScrollToItem(withFilterMessages.size - 1)
         }
     }
     
@@ -55,13 +58,22 @@ fun ComparisonScreen(
         topBar = {
             TopAppBar(
                 title = { 
-                    Text(
-                        "Сравнение RAG vs Без RAG", 
-                        fontSize = 18.sp, 
-                        fontWeight = FontWeight.Bold
-                    ) 
+                    Column {
+                        Text(
+                            "Сравнение: Без фильтра vs С фильтром", 
+                            fontSize = 16.sp, 
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Порог: ${String.format("%.2f", filterThreshold)}", 
+                            fontSize = 12.sp
+                        )
+                    }
                 },
                 actions = {
+                    IconButton(onClick = { showThresholdDialog = true }) {
+                        Icon(Icons.Default.Settings, contentDescription = "Настройки порога фильтра")
+                    }
                     IconButton(onClick = { viewModel.clearChats() }) {
                         Icon(Icons.Default.Clear, contentDescription = "Очистить чаты")
                     }
@@ -81,7 +93,7 @@ fun ComparisonScreen(
                         inputText = ""
                     }
                 },
-                isLoading = isRagLoading || isNoRagLoading
+                isLoading = isNoFilterLoading || isWithFilterLoading
             )
         }
     ) { paddingValues ->
@@ -93,24 +105,24 @@ fun ComparisonScreen(
                 .padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-                // Чат с RAG
+                // Чат без фильтра
                 ChatColumn(
-                    title = "С RAG",
-                    messages = ragMessages,
-                    isLoading = isRagLoading,
-                    listState = ragListState,
+                    title = "Без фильтра",
+                    messages = noFilterMessages,
+                    isLoading = isNoFilterLoading,
+                    listState = noFilterListState,
                     backgroundColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f),
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                 )
                 
-                // Чат без RAG
+                // Чат с фильтром
                 ChatColumn(
-                    title = "Без RAG",
-                    messages = noRagMessages,
-                    isLoading = isNoRagLoading,
-                    listState = noRagListState,
+                    title = "С фильтром",
+                    messages = withFilterMessages,
+                    isLoading = isWithFilterLoading,
+                    listState = withFilterListState,
                     backgroundColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.3f),
                     modifier = Modifier
                         .weight(1f)
@@ -118,8 +130,71 @@ fun ComparisonScreen(
                 )
             }
         }
+        
+        // Диалог настройки порога фильтра
+        if (showThresholdDialog) {
+            ThresholdDialog(
+                currentThreshold = filterThreshold,
+                onThresholdChange = { newThreshold ->
+                    viewModel.setFilterThreshold(newThreshold)
+                    showThresholdDialog = false
+                },
+                onDismiss = { showThresholdDialog = false }
+            )
+        }
     }
 
+@Composable
+fun ThresholdDialog(
+    currentThreshold: Float,
+    onThresholdChange: (Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var thresholdText by remember { mutableStateOf(currentThreshold.toString()) }
+    
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Настройка порога фильтра") },
+        text = {
+            Column {
+                Text("Текущий порог: ${String.format("%.2f", currentThreshold)}")
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = thresholdText,
+                    onValueChange = { 
+                        thresholdText = it
+                    },
+                    label = { Text("Порог (0.0 - 1.0)") },
+                    singleLine = true
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("Рекомендуемые значения:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("• 0.2 - Мягкий (больше результатов)", fontSize = 12.sp)
+                Text("• 0.3 - Умеренный", fontSize = 12.sp)
+                Text("• 0.45 - Строгий", fontSize = 12.sp)
+                Text("• 0.55 - Очень строгий (по умолчанию)", fontSize = 12.sp)
+                Text("• 0.6+ - Максимально строгий", fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val newThreshold = thresholdText.toFloatOrNull()
+                    if (newThreshold != null && newThreshold in 0.0f..1.0f) {
+                        onThresholdChange(newThreshold)
+                    }
+                }
+            ) {
+                Text("Применить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена")
+            }
+        }
+    )
+}
 
 @Composable
 fun ChatColumn(
@@ -135,14 +210,26 @@ fun ChatColumn(
             .background(backgroundColor)
             .padding(8.dp)
     ) {
-        // Заголовок чата
-        Text(
-            text = title,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 8.dp),
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        // Заголовок чата с информацией
+        Column(
+            modifier = Modifier.padding(bottom = 8.dp)
+        ) {
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            // Показываем количество сообщений от AI
+            val aiMessagesCount = messages.count { !it.isFromUser }
+            if (aiMessagesCount > 0) {
+                Text(
+                    text = "Ответов: $aiMessagesCount",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
         
         // Список сообщений
         LazyColumn(
@@ -178,6 +265,14 @@ fun ComparisonMessageBubble(message: ChatMessage) {
     else 
         MaterialTheme.colorScheme.onSurfaceVariant
     
+    // Разделяем текст на основную часть и статистику
+    val parts = if (!message.isFromUser && message.text.contains("📊 Статистика:")) {
+        val statsIndex = message.text.indexOf("📊 Статистика:")
+        message.text.substring(0, statsIndex).trim() to message.text.substring(statsIndex)
+    } else {
+        message.text to null
+    }
+    
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = alignment
@@ -197,12 +292,26 @@ fun ComparisonMessageBubble(message: ChatMessage) {
                 .widthIn(max = 240.dp),
             contentAlignment = Alignment.CenterStart
         ) {
-            Text(
-                text = message.text,
-                color = textColor,
-                fontSize = 14.sp,
-                lineHeight = 18.sp
-            )
+            Column {
+                Text(
+                    text = parts.first,
+                    color = textColor,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp
+                )
+                
+                // Показываем статистику отдельно с меньшим шрифтом
+                if (parts.second != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = parts.second!!,
+                        color = textColor.copy(alpha = 0.8f),
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
         }
         
         Spacer(modifier = Modifier.height(2.dp))

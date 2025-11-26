@@ -2,6 +2,8 @@ package com.example.aiadvent_1.indexing
 
 import android.content.Context
 import android.util.Log
+import com.example.aiadvent_1.rag.RAGService
+import com.example.aiadvent_1.rag.RelevanceFilter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -14,7 +16,7 @@ class IndexingTest(private val context: Context) {
     private val searcher = DocumentSearcher(context)
     
     companion object {
-        private const val TAG = "DocumentIndexer"
+        private const val TAG = "RAGTEST"
     }
     
     fun testRtfDocuments() {
@@ -27,7 +29,19 @@ class IndexingTest(private val context: Context) {
                 val fileNames = listOf(
                     "Основы Kotlin.md",
                     "Android Architecture Components.md",
-                    "Jetpack Compose.md"
+                    "Jetpack Compose.md",
+                    "Coroutines и Асинхронность.md",
+                    "Python Основы.md",
+                    "Веб-разработка HTML CSS.md",
+                    "Базы данных SQL.md",
+                    "Camera API Legacy.md",
+                    "CameraX API.md",
+                    "SharedPreferences.md",
+                    "DataStore.md",
+                    "Navigation Component.md",
+                    "Navigation Intent.md",
+                    "Glide.md",
+                    "Coil.md"
                 )
                 
                 val internalDocsDir = File(context.filesDir, "test_docs")
