@@ -50,11 +50,13 @@ class RelevanceFilter(
             
             // Дополнительно: если средняя релевантность отфильтрованных результатов
             // близка к средней всех результатов, применяем более строгий фильтр
+            // Но не применяем, если нужно сохранить больше результатов (например, для topK=2)
             if (filtered.isNotEmpty()) {
                 val filteredAvg = filtered.map { it.similarity }.average()
-                if (filteredAvg - allAvgSimilarity < 0.1f && filtered.size > 3) {
-                    // Оставляем только топ-3 самых релевантных
-                    filtered = filtered.take(3)
+                // Ослабляем условие: применяем только если разница очень мала И результатов больше 5
+                if (filteredAvg - allAvgSimilarity < 0.05f && filtered.size > 5) {
+                    // Оставляем только топ-5 самых релевантных (вместо топ-3)
+                    filtered = filtered.take(5)
                 }
             }
         }

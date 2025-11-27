@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
-import com.example.aiadvent_1.comparison.ComparisonScreen
 import com.example.aiadvent_1.indexing.DocumentIndexer
 import com.example.aiadvent_1.indexing.IndexingTest
 import com.example.aiadvent_1.ui.theme.AiAdvent_1Theme
@@ -29,7 +28,7 @@ class MainActivity : ComponentActivity() {
                 Surface(
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    ComparisonScreen()
+                    ChatScreen()
                 }
             }
         }

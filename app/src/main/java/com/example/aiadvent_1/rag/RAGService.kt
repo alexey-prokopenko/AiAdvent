@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.aiadvent_1.DeepSeekService
 import com.example.aiadvent_1.indexing.DocumentDatabase
 import com.example.aiadvent_1.indexing.DocumentSearcher
+import com.example.aiadvent_1.indexing.SearchResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -20,17 +21,20 @@ class RAGService(
 ) {
     
     companion object {
-        private const val TAG = "RAGTEST"
-        private const val DEFAULT_TOP_K = 3 // Количество релевантных чанков для извлечения
+        private const val TAG = "RAGService"
+        private const val DEFAULT_TOP_K = 3
+        private const val MIN_DOCUMENTS_FOR_DIVERSITY = 2
+        private const val INITIAL_TOP_K_MULTIPLIER_WITH_FILTER = 4
+        private const val INITIAL_TOP_K_MULTIPLIER_WITHOUT_FILTER = 10
+        private const val MIN_INITIAL_TOP_K = 20
+        private const val SIMILARITY_THRESHOLD_FOR_DISPLAY = 0.5f
     }
+    
+    private val database by lazy { DocumentDatabase.getDatabase(context) }
+    private val dao by lazy { database.documentDao() }
     
     /**
      * Генерирует ответ с использованием RAG
-     * @param question Вопрос пользователя
-     * @param topK Количество релевантных чанков для извлечения
-     * @param useFilter Использовать ли фильтр релевантности
-     * @param useReranking Использовать ли реранкинг
-     * @return Ответ модели с контекстом из документов
      */
     suspend fun generateResponseWithRAG(
         question: String,
@@ -41,67 +45,35 @@ class RAGService(
         val startTime = System.currentTimeMillis()
         
         try {
-            // Шаг 1: Поиск релевантных чанков (берем больше, чтобы после фильтрации осталось достаточно)
-            val initialTopK = if (useFilter) topK * 2 else topK
-            Log.d(TAG, "🔍 Поиск релевантных чанков для вопроса: \"$question\"")
-            var searchResults = documentSearcher.searchSimilarChunks(question, initialTopK)
-            
-            // Шаг 2: Фильтрация и/или реранкинг результатов
-            if (useFilter || useReranking) {
-                if (useReranking && useFilter) {
-                    searchResults = relevanceFilter.filterAndRerank(searchResults)
-                } else if (useFilter) {
-                    searchResults = relevanceFilter.filterResults(searchResults)
-                } else if (useReranking) {
-                    searchResults = relevanceFilter.rerankResults(searchResults)
-                }
-                // Ограничиваем до topK после фильтрации
-                searchResults = searchResults.take(topK)
-            }
+            // Шаг 1: Поиск релевантных чанков
+            val searchResults = searchRelevantChunks(question, topK, useFilter)
             
             if (searchResults.isEmpty()) {
-                Log.w(TAG, "⚠️ Релевантные чанки не найдены, используем обычный режим")
-                val response = deepSeekService.generateResponse(question)
-                return@withContext RAGResponse(
-                    answer = response,
-                    retrievedChunks = emptyList(),
-                    searchTime = System.currentTimeMillis() - startTime,
-                    totalTime = System.currentTimeMillis() - startTime
-                )
+                return@withContext createFallbackResponse(question, startTime)
             }
             
             val searchTime = System.currentTimeMillis() - startTime
-            Log.d(TAG, "✅ Найдено ${searchResults.size} релевантных чанков за ${searchTime}ms")
-            if (useFilter) {
-                Log.d(TAG, "🔍 Фильтр релевантности: порог = ${relevanceFilter.getThreshold()}")
-            }
             
-            // Шаг 3: Получение информации о документах для чанков
-            val database = DocumentDatabase.getDatabase(context)
-            val dao = database.documentDao()
+            // Шаг 2: Фильтрация и реранкинг
+            val filteredResults = applyFilteringAndReranking(searchResults, topK, useFilter, useReranking)
             
-            val chunksWithContext = searchResults.map { result ->
-                val document = dao.getDocumentById(result.documentId)
-                RetrievedChunk(
-                    text = result.chunk.text,
-                    documentTitle = document?.title ?: "Неизвестный документ",
-                    similarity = result.similarity,
-                    documentId = result.documentId
-                )
-            }
+            // Шаг 3: Диверсификация источников
+            val diversifiedResults = diversifySourcesIfNeeded(filteredResults, topK)
             
-            // Шаг 4: Формирование промпта с контекстом
-            val contextText = buildContextPrompt(chunksWithContext)
-            val enhancedPrompt = buildEnhancedPrompt(question, contextText)
+            // Шаг 4: Получение информации о документах
+            val chunksWithContext = buildRetrievedChunks(diversifiedResults)
+            logRetrievedChunks(chunksWithContext)
             
-            Log.d(TAG, "📝 Сформирован промпт с контекстом (${enhancedPrompt.length} символов)")
-            
-            // Шаг 5: Запрос к LLM с контекстом
+            // Шаг 5: Формирование и отправка промпта
+            val enhancedPrompt = buildEnhancedPrompt(question, chunksWithContext)
             val llmStartTime = System.currentTimeMillis()
-            val answer = deepSeekService.generateResponse(enhancedPrompt)
-            val llmTime = System.currentTimeMillis() - llmStartTime
+            var answer = deepSeekService.generateResponse(enhancedPrompt)
+            
+            // Шаг 6: Постобработка - гарантируем наличие ссылок на источники
+            answer = ensureSourcesInAnswer(answer, chunksWithContext)
             
             val totalTime = System.currentTimeMillis() - startTime
+            val llmTime = System.currentTimeMillis() - llmStartTime
             
             Log.d(TAG, "✅ RAG ответ получен за ${totalTime}ms (поиск: ${searchTime}ms, LLM: ${llmTime}ms)")
             
@@ -114,112 +86,323 @@ class RAGService(
             
         } catch (e: Exception) {
             Log.e(TAG, "❌ Ошибка при генерации RAG ответа", e)
-            val fallbackResponse = deepSeekService.generateResponse(question)
-            RAGResponse(
-                answer = "Ошибка при поиске контекста: ${e.message}\n\n${fallbackResponse}",
-                retrievedChunks = emptyList(),
-                searchTime = 0,
-                totalTime = System.currentTimeMillis() - startTime
+            createErrorResponse(question, e, startTime)
+        }
+    }
+    
+    private suspend fun searchRelevantChunks(
+        question: String,
+        topK: Int,
+        useFilter: Boolean
+    ): List<SearchResult> {
+        val initialTopK = calculateInitialTopK(topK, useFilter)
+        Log.d(TAG, "🔍 Поиск релевантных чанков (initialTopK=$initialTopK, topK=$topK)")
+        
+        return documentSearcher.searchSimilarChunksWithDiversity(
+            query = question,
+            topK = initialTopK,
+            minDocuments = MIN_DOCUMENTS_FOR_DIVERSITY
+        )
+    }
+    
+    private fun calculateInitialTopK(topK: Int, useFilter: Boolean): Int {
+        return if (useFilter) {
+            topK * INITIAL_TOP_K_MULTIPLIER_WITH_FILTER
+        } else {
+            maxOf(topK * INITIAL_TOP_K_MULTIPLIER_WITHOUT_FILTER, MIN_INITIAL_TOP_K)
+        }
+    }
+    
+    private fun applyFilteringAndReranking(
+        results: List<SearchResult>,
+        topK: Int,
+        useFilter: Boolean,
+        useReranking: Boolean
+    ): List<SearchResult> {
+        if (!useFilter && !useReranking) return results.take(topK)
+        
+        val filtered = when {
+            useReranking && useFilter -> relevanceFilter.filterAndRerank(results)
+            useFilter -> relevanceFilter.filterResults(results)
+            else -> relevanceFilter.rerankResults(results)
+        }
+        
+        return filtered.take(topK)
+    }
+    
+    private suspend fun diversifySourcesIfNeeded(
+        results: List<SearchResult>,
+        topK: Int
+    ): List<SearchResult> {
+        val uniqueDocsCount = results.map { it.documentId }.distinct().size
+        
+        return if (uniqueDocsCount < MIN_DOCUMENTS_FOR_DIVERSITY && results.size >= topK) {
+            Log.d(TAG, "🔄 Применяем дополнительную диверсификацию")
+            diversifySources(results, topK)
+        } else {
+            results
+        }
+    }
+    
+    private suspend fun buildRetrievedChunks(results: List<SearchResult>): List<RetrievedChunk> {
+        return results.map { result ->
+            val document = dao.getDocumentById(result.documentId)
+            RetrievedChunk(
+                text = result.chunk.text,
+                documentTitle = document?.title ?: "Неизвестный документ",
+                similarity = result.similarity,
+                documentId = result.documentId
             )
         }
     }
     
-    /**
-     * Формирует текст контекста из найденных чанков
-     */
+    private fun logRetrievedChunks(chunks: List<RetrievedChunk>) {
+        val uniqueDocuments = chunks.groupBy { it.documentTitle }
+        Log.d(TAG, "📚 Найдено ${uniqueDocuments.size} уникальных документов")
+        uniqueDocuments.forEach { (title, chunksFromDoc) ->
+            Log.d(TAG, "   - $title: ${chunksFromDoc.size} чанков")
+        }
+    }
+    
+    private suspend fun diversifySources(
+        results: List<SearchResult>,
+        topK: Int
+    ): List<SearchResult> {
+        if (results.isEmpty() || topK <= 1) return results.take(topK)
+        
+        val resultsByDocument = results.groupBy { it.documentId }
+        val uniqueDocuments = resultsByDocument.keys.toList()
+        
+        if (uniqueDocuments.size == 1) {
+            return results.take(topK)
+        }
+        
+        val diversified = mutableListOf<SearchResult>()
+        val usedChunkIds = mutableSetOf<String>()
+        
+        // Сортируем документы по максимальной релевантности
+        val documentsByMaxSimilarity = uniqueDocuments.sortedByDescending { docId ->
+            resultsByDocument[docId]?.maxOfOrNull { it.similarity } ?: 0f
+        }
+        
+        // Берем по одному лучшему чанку из каждого документа
+        var remainingSlots = topK
+        for (docId in documentsByMaxSimilarity) {
+            if (remainingSlots <= 0) break
+            
+            val bestChunk = resultsByDocument[docId]
+                ?.filter { it.chunk.id !in usedChunkIds }
+                ?.maxByOrNull { it.similarity }
+                ?: continue
+            
+            diversified.add(bestChunk)
+            usedChunkIds.add(bestChunk.chunk.id)
+            remainingSlots--
+        }
+        
+        // Если остались слоты, добавляем следующие лучшие чанки
+        if (remainingSlots > 0) {
+            val remainingResults = results
+                .filter { it.chunk.id !in usedChunkIds }
+                .sortedByDescending { it.similarity }
+                .take(remainingSlots)
+            diversified.addAll(remainingResults)
+        }
+        
+        return diversified.sortedByDescending { it.similarity }
+    }
+    
     private fun buildContextPrompt(chunks: List<RetrievedChunk>): String {
         if (chunks.isEmpty()) return ""
         
-        val contextBuilder = StringBuilder()
-        contextBuilder.append("Релевантные фрагменты из документов:\n\n")
+        val documentToNumber = createDocumentNumberMapping(chunks)
         
-        chunks.forEachIndexed { index, chunk ->
-            contextBuilder.append("--- Фрагмент ${index + 1} (из документа \"${chunk.documentTitle}\", сходство: ${String.format("%.2f", chunk.similarity)}) ---\n")
-            contextBuilder.append(chunk.text)
-            contextBuilder.append("\n\n")
+        return buildString {
+            appendLine("Релевантные фрагменты из документов:\n")
+            chunks.forEachIndexed { index, chunk ->
+                val sourceNumber = documentToNumber[chunk.documentTitle] ?: (index + 1)
+                appendLine("--- Фрагмент ${index + 1} [Источник $sourceNumber: \"${chunk.documentTitle}\", сходство: ${String.format("%.2f", chunk.similarity)}] ---")
+                appendLine(chunk.text)
+                appendLine()
+            }
         }
-        
-        return contextBuilder.toString()
     }
     
-    /**
-     * Формирует финальный промпт с вопросом и контекстом
-     */
-    private fun buildEnhancedPrompt(question: String, context: String): String {
+    private fun buildEnhancedPrompt(
+        question: String,
+        chunks: List<RetrievedChunk>
+    ): String {
+        val context = buildContextPrompt(chunks)
+        val sourcesList = createSourcesList(chunks)
+        
         return """
             Используй следующую информацию из документов для ответа на вопрос пользователя.
-            Если информация в контексте не полностью отвечает на вопрос, используй свои знания, но укажи, что это общая информация, а не из предоставленных документов.
+            
+            ВАЖНО: Ты ОБЯЗАН включить в свой ответ ссылки на источники. Каждый факт или утверждение, основанное на предоставленных документах, должен быть процитирован с указанием номера источника в квадратных скобках, например [1], [2] и т.д.
             
             $context
             
+            Список источников:
+            $sourcesList
+            
             Вопрос пользователя: $question
             
-            Ответь на вопрос, опираясь на предоставленный контекст из документов. Если в контексте нет полной информации, можешь дополнить ответ своими знаниями, но обязательно укажи это.
+            ИНСТРУКЦИИ ПО ФОРМАТИРОВАНИЮ ОТВЕТА:
+            1. Отвечай на вопрос, опираясь на предоставленный контекст из документов
+            2. ОБЯЗАТЕЛЬНО указывай ссылки на источники в квадратных скобках [номер] после каждого факта из документов
+            3. Если используешь информацию из нескольких источников, указывай все соответствующие номера: [1, 2]
+            4. Если в контексте нет полной информации, можешь дополнить ответ своими знаниями, но обязательно укажи, что это общая информация, а не из предоставленных документов
+            5. В конце ответа ОБЯЗАТЕЛЬНО добавь раздел "Источники:" со списком всех использованных источников в формате:
+               [1] Название документа 1
+               [2] Название документа 2
+            6. Если не использовал ни одного источника, укажи это явно
+            
+            Начни свой ответ:
         """.trimIndent()
     }
     
-    /**
-     * Сравнивает качество ответов с фильтром и без фильтра
-     * @param question Вопрос для тестирования
-     * @param topK Количество релевантных чанков
-     * @return Результат сравнения
-     */
+    private fun createDocumentNumberMapping(chunks: List<RetrievedChunk>): Map<String, Int> {
+        return chunks.map { it.documentTitle }
+            .distinct()
+            .mapIndexed { index, title -> title to (index + 1) }
+            .toMap()
+    }
+    
+    private fun createSourcesList(chunks: List<RetrievedChunk>): String {
+        return chunks.map { it.documentTitle }
+            .distinct()
+            .mapIndexed { index, title -> "[${index + 1}] $title" }
+            .joinToString("\n")
+    }
+    
+    private fun ensureSourcesInAnswer(
+        answer: String,
+        chunks: List<RetrievedChunk>
+    ): String {
+        if (chunks.isEmpty()) return answer
+        
+        val hasSourceReferences = Regex("\\[\\d+\\]").containsMatchIn(answer)
+        val hasSourcesSection = answer.contains(
+            Regex("(?i)(источники|sources|ссылки)", RegexOption.IGNORE_CASE)
+        )
+        
+        if (hasSourceReferences && hasSourcesSection) {
+            return answer
+        }
+        
+        val sourcesSection = buildSourcesSection(chunks)
+        
+        if (hasSourceReferences && !hasSourcesSection) {
+            return "$answer\n\n$sourcesSection"
+        }
+        
+        // Добавляем ссылки автоматически
+        val answerWithRefs = addSourceReferencesToAnswer(answer, chunks)
+        return "$answerWithRefs\n\n$sourcesSection"
+    }
+    
+    private fun addSourceReferencesToAnswer(
+        answer: String,
+        chunks: List<RetrievedChunk>
+    ): String {
+        val uniqueDocuments = chunks.map { it.documentTitle }.distinct()
+        val allSourcesRef = "[${uniqueDocuments.indices.map { it + 1 }.joinToString(", ")}]"
+        
+        val timeTokenPattern = Regex("⏱.*?🔢.*", RegexOption.DOT_MATCHES_ALL)
+        val technicalInfo = timeTokenPattern.find(answer)?.value
+        val answerWithoutTech = technicalInfo?.let { answer.replace(it, "").trim() } ?: answer.trim()
+        
+        val firstSentenceEnd = answerWithoutTech.indexOfAny(charArrayOf('.', '!', '?', '\n'))
+        val answerWithRefs = if (firstSentenceEnd > 0 && firstSentenceEnd < answerWithoutTech.length - 1) {
+            val beforeRef = answerWithoutTech.substring(0, firstSentenceEnd + 1)
+            val afterRef = answerWithoutTech.substring(firstSentenceEnd + 1).trim()
+            "$beforeRef $allSourcesRef $afterRef"
+        } else {
+            "$allSourcesRef $answerWithoutTech"
+        }
+        
+        return technicalInfo?.let { "$answerWithRefs\n\n$it" } ?: answerWithRefs
+    }
+    
+    private fun buildSourcesSection(chunks: List<RetrievedChunk>): String {
+        if (chunks.isEmpty()) return ""
+        
+        val chunksByDocument = chunks.groupBy { it.documentTitle }
+        val uniqueDocuments = chunks.map { it.documentTitle }.distinct()
+        
+        return buildString {
+            appendLine("📚 **Источники:**\n")
+            uniqueDocuments.forEachIndexed { index, documentTitle ->
+                val documentChunks = chunksByDocument[documentTitle] ?: emptyList()
+                val maxSimilarity = documentChunks.maxOfOrNull { it.similarity } ?: 0f
+                val chunksCount = documentChunks.size
+                
+                append("[${index + 1}] $documentTitle")
+                
+                when {
+                    chunksCount > 1 -> {
+                        append(" ($chunksCount фрагментов")
+                        if (maxSimilarity > SIMILARITY_THRESHOLD_FOR_DISPLAY) {
+                            append(", релевантность: ${String.format("%.1f%%", maxSimilarity * 100)}")
+                        }
+                        append(")")
+                    }
+                    maxSimilarity > SIMILARITY_THRESHOLD_FOR_DISPLAY -> {
+                        append(" (релевантность: ${String.format("%.1f%%", maxSimilarity * 100)})")
+                    }
+                }
+                appendLine()
+            }
+        }.trim()
+    }
+    
+    private suspend fun createFallbackResponse(question: String, startTime: Long): RAGResponse {
+        Log.w(TAG, "⚠️ Релевантные чанки не найдены, используем обычный режим")
+        val response = deepSeekService.generateResponse(question)
+        val totalTime = System.currentTimeMillis() - startTime
+        return RAGResponse(
+            answer = response,
+            retrievedChunks = emptyList(),
+            searchTime = totalTime,
+            totalTime = totalTime
+        )
+    }
+    
+    private suspend fun createErrorResponse(
+        question: String,
+        error: Exception,
+        startTime: Long
+    ): RAGResponse {
+        val fallbackResponse = deepSeekService.generateResponse(question)
+        return RAGResponse(
+            answer = "Ошибка при поиске контекста: ${error.message}\n\n$fallbackResponse",
+            retrievedChunks = emptyList(),
+            searchTime = 0,
+            totalTime = System.currentTimeMillis() - startTime
+        )
+    }
+    
     suspend fun compareWithAndWithoutFilter(
         question: String,
         topK: Int = DEFAULT_TOP_K
     ): RAGComparisonResult = withContext(Dispatchers.IO) {
-        Log.d(TAG, "📊 Начало сравнения качества ответов с фильтром и без")
+        val withoutFilter = generateResponseWithRAG(question, topK, useFilter = false, useReranking = false)
+        val withFilter = generateResponseWithRAG(question, topK, useFilter = true, useReranking = false)
+        val withFilterAndRerank = generateResponseWithRAG(question, topK, useFilter = true, useReranking = true)
         
-        // Ответ без фильтра
-        val withoutFilter = generateResponseWithRAG(
-            question = question,
-            topK = topK,
-            useFilter = false,
-            useReranking = false
-        )
-        
-        // Ответ с фильтром
-        val withFilter = generateResponseWithRAG(
-            question = question,
-            topK = topK,
-            useFilter = true,
-            useReranking = false
-        )
-        
-        // Ответ с фильтром и реранкингом
-        val withFilterAndRerank = generateResponseWithRAG(
-            question = question,
-            topK = topK,
-            useFilter = true,
-            useReranking = true
-        )
-        
-        val comparison = RAGComparisonResult(
+        RAGComparisonResult(
             question = question,
             withoutFilter = withoutFilter,
             withFilter = withFilter,
             withFilterAndRerank = withFilterAndRerank,
             filterThreshold = relevanceFilter.getThreshold()
         )
-        
-        Log.d(TAG, "📊 Сравнение завершено:")
-        Log.d(TAG, "   Без фильтра: ${withoutFilter.retrievedChunks.size} чанков, время: ${withoutFilter.totalTime}ms")
-        Log.d(TAG, "   С фильтром: ${withFilter.retrievedChunks.size} чанков, время: ${withFilter.totalTime}ms")
-        Log.d(TAG, "   С фильтром и реранкингом: ${withFilterAndRerank.retrievedChunks.size} чанков, время: ${withFilterAndRerank.totalTime}ms")
-        
-        comparison
     }
     
-    /**
-     * Устанавливает порог отсечения для фильтра релевантности
-     */
     fun setFilterThreshold(threshold: Float) {
         relevanceFilter.setThreshold(threshold)
     }
     
-    /**
-     * Получает текущий порог отсечения
-     */
     fun getFilterThreshold(): Float = relevanceFilter.getThreshold()
 }
 
@@ -229,8 +412,8 @@ class RAGService(
 data class RAGResponse(
     val answer: String,
     val retrievedChunks: List<RetrievedChunk>,
-    val searchTime: Long, // Время поиска в миллисекундах
-    val totalTime: Long   // Общее время в миллисекундах
+    val searchTime: Long,
+    val totalTime: Long
 )
 
 /**
@@ -253,43 +436,27 @@ data class RAGComparisonResult(
     val withFilterAndRerank: RAGResponse,
     val filterThreshold: Float
 ) {
-    /**
-     * Получает статистику сравнения в виде строки
-     */
     fun getComparisonStats(): String {
         return buildString {
             appendLine("📊 Сравнение качества RAG ответов")
             appendLine("Вопрос: \"$question\"")
-            appendLine("Порог фильтра: $filterThreshold")
-            appendLine()
-            appendLine("1️⃣ БЕЗ ФИЛЬТРА:")
-            appendLine("   Чанков: ${withoutFilter.retrievedChunks.size}")
-            appendLine("   Время поиска: ${withoutFilter.searchTime}ms")
-            appendLine("   Общее время: ${withoutFilter.totalTime}ms")
-            if (withoutFilter.retrievedChunks.isNotEmpty()) {
-                val avgSim = withoutFilter.retrievedChunks.map { it.similarity }.average()
-                appendLine("   Средняя релевантность: ${String.format("%.3f", avgSim)}")
-            }
-            appendLine()
-            appendLine("2️⃣ С ФИЛЬТРОМ:")
-            appendLine("   Чанков: ${withFilter.retrievedChunks.size}")
-            appendLine("   Время поиска: ${withFilter.searchTime}ms")
-            appendLine("   Общее время: ${withFilter.totalTime}ms")
-            if (withFilter.retrievedChunks.isNotEmpty()) {
-                val avgSim = withFilter.retrievedChunks.map { it.similarity }.average()
-                appendLine("   Средняя релевантность: ${String.format("%.3f", avgSim)}")
-            }
-            appendLine()
-            appendLine("3️⃣ С ФИЛЬТРОМ И РЕРАНКИНГОМ:")
-            appendLine("   Чанков: ${withFilterAndRerank.retrievedChunks.size}")
-            appendLine("   Время поиска: ${withFilterAndRerank.searchTime}ms")
-            appendLine("   Общее время: ${withFilterAndRerank.totalTime}ms")
-            if (withFilterAndRerank.retrievedChunks.isNotEmpty()) {
-                val avgSim = withFilterAndRerank.retrievedChunks.map { it.similarity }.average()
-                appendLine("   Средняя релевантность: ${String.format("%.3f", avgSim)}")
+            appendLine("Порог фильтра: $filterThreshold\n")
+            
+            listOf(
+                "1️⃣ БЕЗ ФИЛЬТРА" to withoutFilter,
+                "2️⃣ С ФИЛЬТРОМ" to withFilter,
+                "3️⃣ С ФИЛЬТРОМ И РЕРАНКИНГОМ" to withFilterAndRerank
+            ).forEach { (title, response) ->
+                appendLine(title + ":")
+                appendLine("   Чанков: ${response.retrievedChunks.size}")
+                appendLine("   Время поиска: ${response.searchTime}ms")
+                appendLine("   Общее время: ${response.totalTime}ms")
+                if (response.retrievedChunks.isNotEmpty()) {
+                    val avgSim = response.retrievedChunks.map { it.similarity }.average()
+                    appendLine("   Средняя релевантность: ${String.format("%.3f", avgSim)}")
+                }
+                appendLine()
             }
         }
     }
 }
-
-
