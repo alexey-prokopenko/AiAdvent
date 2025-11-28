@@ -106,15 +106,19 @@ class DocumentSearcher(
             
             // Если документов меньше, чем нужно, расширяем поиск
             if (documents.size < minDocuments) {
-                val extendedResults = allResults.take(topK * EXTENDED_SEARCH_MULTIPLIER)
+                // Расширяем поиск значительно, чтобы найти больше документов
+                val extendedTopK = maxOf(topK * EXTENDED_SEARCH_MULTIPLIER * 2, 30)
+                val extendedResults = allResults.take(extendedTopK)
                 val extendedByDocument = extendedResults.groupBy { it.documentId }
                 
                 if (extendedByDocument.keys.size >= minDocuments) {
                     Log.d(TAG, "✅ В расширенном поиске найдено ${extendedByDocument.keys.size} документов")
                     return@withContext diversifyResults(extendedResults, topK, minDocuments)
                 } else {
-                    Log.d(TAG, "⚠️ Найдено только ${extendedByDocument.keys.size} документов")
-                    return@withContext allResults.take(topK)
+                    // Если все еще недостаточно документов, пытаемся найти хотя бы по одному чанку из разных документов
+                    Log.d(TAG, "⚠️ Найдено только ${extendedByDocument.keys.size} документов, пытаемся диверсифицировать из всех доступных")
+                    // Используем все результаты для диверсификации, даже если они менее релевантны
+                    return@withContext diversifyResults(allResults.take(extendedTopK), topK, minDocuments)
                 }
             }
             
@@ -143,45 +147,9 @@ class DocumentSearcher(
         topK: Int,
         minDocuments: Int
     ): List<SearchResult> {
-        val resultsByDocument = allResults.groupBy { it.documentId }
-        val documents = resultsByDocument.keys.toList()
-        
-        val diversified = mutableListOf<SearchResult>()
-        val usedChunkIds = mutableSetOf<String>()
-        
-        // Сортируем документы по максимальной релевантности
-        val documentsByMaxSimilarity = documents.sortedByDescending { docId ->
-            resultsByDocument[docId]?.maxOfOrNull { it.similarity } ?: 0f
-        }
-        
-        // Берем по одному лучшему чанку из каждого документа
-        var remainingSlots = topK
-        for (docId in documentsByMaxSimilarity) {
-            if (remainingSlots <= 0) break
-            
-            val bestChunk = resultsByDocument[docId]
-                ?.filter { it.chunk.id !in usedChunkIds }
-                ?.maxByOrNull { it.similarity }
-                ?: continue
-            
-            diversified.add(bestChunk)
-            usedChunkIds.add(bestChunk.chunk.id)
-            remainingSlots--
-        }
-        
-        // Если остались слоты, добавляем следующие лучшие чанки
-        if (remainingSlots > 0) {
-            val remainingResults = allResults
-                .filter { it.chunk.id !in usedChunkIds }
-                .sortedByDescending { it.similarity }
-                .take(remainingSlots)
-            diversified.addAll(remainingResults)
-        }
-        
-        val finalResults = diversified.sortedByDescending { it.similarity }
-        logFinalResults(finalResults)
-        
-        return finalResults
+        val diversified = SourceDiversifier.diversifyResults(allResults, topK, minDocuments)
+        logFinalResults(diversified)
+        return diversified
     }
     
     private suspend fun logFinalResults(results: List<SearchResult>) {

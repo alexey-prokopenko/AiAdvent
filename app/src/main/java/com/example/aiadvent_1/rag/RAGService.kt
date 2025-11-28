@@ -6,6 +6,7 @@ import com.example.aiadvent_1.DeepSeekService
 import com.example.aiadvent_1.indexing.DocumentDatabase
 import com.example.aiadvent_1.indexing.DocumentSearcher
 import com.example.aiadvent_1.indexing.SearchResult
+import com.example.aiadvent_1.indexing.SourceDiversifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -136,11 +137,18 @@ class RAGService(
     ): List<SearchResult> {
         val uniqueDocsCount = results.map { it.documentId }.distinct().size
         
-        return if (uniqueDocsCount < MIN_DOCUMENTS_FOR_DIVERSITY && results.size >= topK) {
-            Log.d(TAG, "🔄 Применяем дополнительную диверсификацию")
+        // Всегда применяем диверсификацию, если найдено меньше 2 документов
+        // и есть хотя бы 2 результата (чтобы можно было найти второй источник)
+        return if (uniqueDocsCount < MIN_DOCUMENTS_FOR_DIVERSITY && results.size >= 2) {
+            Log.d(TAG, "🔄 Применяем дополнительную диверсификацию (найдено $uniqueDocsCount документов из ${results.size} результатов)")
             diversifySources(results, topK)
-        } else {
+        } else if (uniqueDocsCount < MIN_DOCUMENTS_FOR_DIVERSITY) {
+            Log.d(TAG, "⚠️ Найдено только $uniqueDocsCount документов, но недостаточно результатов для диверсификации")
             results
+        } else {
+            // Если уже есть 2+ документа, все равно применяем диверсификацию для лучшего баланса
+            Log.d(TAG, "✅ Найдено $uniqueDocsCount документов, применяем диверсификацию для баланса")
+            diversifySources(results, topK)
         }
     }
     
@@ -168,48 +176,7 @@ class RAGService(
         results: List<SearchResult>,
         topK: Int
     ): List<SearchResult> {
-        if (results.isEmpty() || topK <= 1) return results.take(topK)
-        
-        val resultsByDocument = results.groupBy { it.documentId }
-        val uniqueDocuments = resultsByDocument.keys.toList()
-        
-        if (uniqueDocuments.size == 1) {
-            return results.take(topK)
-        }
-        
-        val diversified = mutableListOf<SearchResult>()
-        val usedChunkIds = mutableSetOf<String>()
-        
-        // Сортируем документы по максимальной релевантности
-        val documentsByMaxSimilarity = uniqueDocuments.sortedByDescending { docId ->
-            resultsByDocument[docId]?.maxOfOrNull { it.similarity } ?: 0f
-        }
-        
-        // Берем по одному лучшему чанку из каждого документа
-        var remainingSlots = topK
-        for (docId in documentsByMaxSimilarity) {
-            if (remainingSlots <= 0) break
-            
-            val bestChunk = resultsByDocument[docId]
-                ?.filter { it.chunk.id !in usedChunkIds }
-                ?.maxByOrNull { it.similarity }
-                ?: continue
-            
-            diversified.add(bestChunk)
-            usedChunkIds.add(bestChunk.chunk.id)
-            remainingSlots--
-        }
-        
-        // Если остались слоты, добавляем следующие лучшие чанки
-        if (remainingSlots > 0) {
-            val remainingResults = results
-                .filter { it.chunk.id !in usedChunkIds }
-                .sortedByDescending { it.similarity }
-                .take(remainingSlots)
-            diversified.addAll(remainingResults)
-        }
-        
-        return diversified.sortedByDescending { it.similarity }
+        return SourceDiversifier.diversifyResults(results, topK, MIN_DOCUMENTS_FOR_DIVERSITY)
     }
     
     private fun buildContextPrompt(chunks: List<RetrievedChunk>): String {
@@ -281,10 +248,8 @@ class RAGService(
     ): String {
         if (chunks.isEmpty()) return answer
         
-        val hasSourceReferences = Regex("\\[\\d+\\]").containsMatchIn(answer)
-        val hasSourcesSection = answer.contains(
-            Regex("(?i)(источники|sources|ссылки)", RegexOption.IGNORE_CASE)
-        )
+        val hasSourceReferences = hasSourceReferences(answer)
+        val hasSourcesSection = hasSourcesSection(answer)
         
         if (hasSourceReferences && hasSourcesSection) {
             return answer
@@ -301,6 +266,16 @@ class RAGService(
         return "$answerWithRefs\n\n$sourcesSection"
     }
     
+    private fun hasSourceReferences(answer: String): Boolean {
+        return Regex("\\[\\d+\\]").containsMatchIn(answer)
+    }
+    
+    private fun hasSourcesSection(answer: String): Boolean {
+        return answer.contains(
+            Regex("(?i)(источники|sources|ссылки)", RegexOption.IGNORE_CASE)
+        )
+    }
+    
     private fun addSourceReferencesToAnswer(
         answer: String,
         chunks: List<RetrievedChunk>
@@ -308,20 +283,30 @@ class RAGService(
         val uniqueDocuments = chunks.map { it.documentTitle }.distinct()
         val allSourcesRef = "[${uniqueDocuments.indices.map { it + 1 }.joinToString(", ")}]"
         
+        val (answerWithoutTech, technicalInfo) = extractTechnicalInfo(answer)
+        val answerWithRefs = insertSourceReference(answerWithoutTech, allSourcesRef)
+        
+        return technicalInfo?.let { "$answerWithRefs\n\n$it" } ?: answerWithRefs
+    }
+    
+    private fun extractTechnicalInfo(answer: String): Pair<String, String?> {
         val timeTokenPattern = Regex("⏱.*?🔢.*", RegexOption.DOT_MATCHES_ALL)
         val technicalInfo = timeTokenPattern.find(answer)?.value
         val answerWithoutTech = technicalInfo?.let { answer.replace(it, "").trim() } ?: answer.trim()
+        return Pair(answerWithoutTech, technicalInfo)
+    }
+    
+    private fun insertSourceReference(answer: String, sourceRef: String): String {
+        val sentenceEndChars = charArrayOf('.', '!', '?', '\n')
+        val firstSentenceEnd = answer.indexOfAny(sentenceEndChars)
         
-        val firstSentenceEnd = answerWithoutTech.indexOfAny(charArrayOf('.', '!', '?', '\n'))
-        val answerWithRefs = if (firstSentenceEnd > 0 && firstSentenceEnd < answerWithoutTech.length - 1) {
-            val beforeRef = answerWithoutTech.substring(0, firstSentenceEnd + 1)
-            val afterRef = answerWithoutTech.substring(firstSentenceEnd + 1).trim()
-            "$beforeRef $allSourcesRef $afterRef"
+        return if (firstSentenceEnd > 0 && firstSentenceEnd < answer.length - 1) {
+            val beforeRef = answer.substring(0, firstSentenceEnd + 1)
+            val afterRef = answer.substring(firstSentenceEnd + 1).trim()
+            "$beforeRef $sourceRef $afterRef"
         } else {
-            "$allSourcesRef $answerWithoutTech"
+            "$sourceRef $answer"
         }
-        
-        return technicalInfo?.let { "$answerWithRefs\n\n$it" } ?: answerWithRefs
     }
     
     private fun buildSourcesSection(chunks: List<RetrievedChunk>): String {
@@ -334,26 +319,34 @@ class RAGService(
             appendLine("📚 **Источники:**\n")
             uniqueDocuments.forEachIndexed { index, documentTitle ->
                 val documentChunks = chunksByDocument[documentTitle] ?: emptyList()
-                val maxSimilarity = documentChunks.maxOfOrNull { it.similarity } ?: 0f
-                val chunksCount = documentChunks.size
-                
-                append("[${index + 1}] $documentTitle")
-                
-                when {
-                    chunksCount > 1 -> {
-                        append(" ($chunksCount фрагментов")
-                        if (maxSimilarity > SIMILARITY_THRESHOLD_FOR_DISPLAY) {
-                            append(", релевантность: ${String.format("%.1f%%", maxSimilarity * 100)}")
-                        }
-                        append(")")
-                    }
-                    maxSimilarity > SIMILARITY_THRESHOLD_FOR_DISPLAY -> {
-                        append(" (релевантность: ${String.format("%.1f%%", maxSimilarity * 100)})")
-                    }
-                }
-                appendLine()
+                appendSourceEntry(index + 1, documentTitle, documentChunks)
             }
         }.trim()
+    }
+    
+    private fun StringBuilder.appendSourceEntry(
+        index: Int,
+        documentTitle: String,
+        documentChunks: List<RetrievedChunk>
+    ) {
+        val maxSimilarity = documentChunks.maxOfOrNull { it.similarity } ?: 0f
+        val chunksCount = documentChunks.size
+        
+        append("[$index] $documentTitle")
+        
+        when {
+            chunksCount > 1 -> {
+                append(" ($chunksCount фрагментов")
+                if (maxSimilarity > SIMILARITY_THRESHOLD_FOR_DISPLAY) {
+                    append(", релевантность: ${String.format("%.1f%%", maxSimilarity * 100)}")
+                }
+                append(")")
+            }
+            maxSimilarity > SIMILARITY_THRESHOLD_FOR_DISPLAY -> {
+                append(" (релевантность: ${String.format("%.1f%%", maxSimilarity * 100)})")
+            }
+        }
+        appendLine()
     }
     
     private suspend fun createFallbackResponse(question: String, startTime: Long): RAGResponse {
