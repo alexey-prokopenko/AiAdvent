@@ -20,13 +20,8 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
     
+    // Test dependencies (disabled but required for Gradle task creation)
     testImplementation(kotlin("test"))
-    testImplementation("org.jetbrains.kotlin:kotlin-test-junit")
-}
-
-tasks.test {
-    useJUnitPlatform()
-    enabled = false  // Отключаем тесты пока они не реализованы
 }
 
 java {
@@ -47,5 +42,13 @@ application {
 tasks.run.configure {
     jvmArgs = listOf("-Xmx2g", "-Xms512m")
     standardInput = System.`in`
+}
+
+tasks.test {
+    enabled = false
+}
+
+tasks.check {
+    enabled = false
 }
 

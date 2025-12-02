@@ -1,0 +1,40 @@
+name: PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up JDK 11
+        uses: actions/setup-java@v4
+        with:
+          java-version: '11'
+          distribution: 'temurin'
+      
+      - name: Setup Gradle
+        uses: gradle/gradle-build-action@v2
+      
+      - name: Install and start Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama pull nomic-embed-text
+          nohup ollama serve > /dev/null 2>&1 &
+          sleep 10
+          ollama list
+      
+      - name: Run PR Review
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd mcp-server
+          ../gradlew run --console=plain --args="--pr-review --owner ${{ github.repository_owner }} --repo ${{ github.event.repository.name }} --pr-number ${{ github.event.pull_request.number }} --github-token ${{ secrets.GITHUB_TOKEN }} --api-key ${{ secrets.DEEPSEEK_API_KEY }}"
+        continue-on-error: true
+

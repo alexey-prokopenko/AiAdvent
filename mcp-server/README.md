@@ -73,6 +73,8 @@ cd mcp-server
 
 - `/help <вопрос>` - Получить ответ на вопрос о проекте
 - `help <вопрос>` - То же самое (без слэша)
+- `start review <owner> <repo> <pr-number>` - Запустить автоматическое ревью Pull Request
+- `start review <owner>/<repo>#<pr-number>` - Запустить ревью PR (короткий формат)
 - `exit` - Завершить работу сервера
 
 ### Примеры
@@ -82,7 +84,11 @@ cd mcp-server
 > /help Какая текущая ветка?
 > /help Какие зависимости используются?
 > /help Как работает API?
+> start review alexey-prokopenko Contacts 2
+> start review alexey-prokopenko/Contacts#2
 ```
+
+**Примечание**: Для команды `start review` требуется GitHub токен. Установите переменную окружения `GITHUB_TOKEN` или укажите токен в команде (последний параметр).
 
 ## Структура
 

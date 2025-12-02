@@ -4,6 +4,8 @@ import com.example.aiadvent.mcp.core.*
 import com.example.aiadvent.mcp.llm.LlmClient
 import com.example.aiadvent.mcp.mcp.GitBranchTool
 import com.example.aiadvent.mcp.mcp.GitHubTool
+import com.example.aiadvent.mcp.mcp.GitHubPrDiffTool
+import com.example.aiadvent.mcp.mcp.GitHubPrFilesTool
 import com.example.aiadvent.mcp.rag.*
 
 data class InitializedServices(
@@ -32,10 +34,14 @@ object ServiceInitializer {
         val ragTool = RagSearchTool(vectorDb, ollamaClient)
         val gitBranchTool = GitBranchTool()
         val githubTool = GitHubTool()
+        val githubPrDiffTool = GitHubPrDiffTool()
+        val githubPrFilesTool = GitHubPrFilesTool()
         
         registry.register(ragTool)
         registry.register(gitBranchTool)
         registry.register(githubTool)
+        registry.register(githubPrDiffTool)
+        registry.register(githubPrFilesTool)
         
         // 3. Инициализация исполнителей
         val toolExecutor = ToolExecutor(registry)

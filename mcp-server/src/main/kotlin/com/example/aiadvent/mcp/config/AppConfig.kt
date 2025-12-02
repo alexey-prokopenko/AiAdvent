@@ -4,8 +4,23 @@ data class AppConfig(
     val apiKey: String,
     val projectPath: String? = null,
     val githubRepo: String? = null,
-    val helpCommand: String? = null
+    val helpCommand: String? = null,
+    val prReview: PrReviewConfig? = null,
+    val reviewCommand: ReviewCommand? = null
 ) {
+    data class PrReviewConfig(
+        val owner: String,
+        val repo: String,
+        val prNumber: String,
+        val githubToken: String
+    )
+    
+    data class ReviewCommand(
+        val owner: String,
+        val repo: String,
+        val prNumber: String,
+        val githubToken: String
+    )
     companion object {
         private const val DEFAULT_API_KEY = "sk-6cf38ad6d447491a91dd431618a5e150"
         
@@ -30,20 +45,25 @@ data class AppConfig(
                 apiKey = apiKey,
                 projectPath = finalProjectPath,
                 githubRepo = githubRepo,
-                helpCommand = parsed.helpCommand
+                helpCommand = parsed.helpCommand,
+                prReview = parsed.prReview
             )
         }
         
         private data class ParsedArgs(
             val apiKey: String? = null,
             val projectPath: String? = null,
-            val helpCommand: String? = null
+            val helpCommand: String? = null,
+            val prReview: PrReviewConfig? = null,
+            val reviewCommand: ReviewCommand? = null
         )
         
         private fun parseArguments(args: Array<String>): ParsedArgs {
             var apiKey: String? = null
             var projectPath: String? = null
             var helpCommand: String? = null
+            var prReview: PrReviewConfig? = null
+            var reviewCommand: ReviewCommand? = null
             
             var i = 0
             while (i < args.size) {
@@ -73,6 +93,67 @@ data class AppConfig(
                             i++
                         }
                     }
+                    "--pr-review" -> {
+                        i++ // Пропускаем --pr-review
+                        var owner: String? = null
+                        var repo: String? = null
+                        var prNumber: String? = null
+                        var githubToken: String? = null
+                        
+                        // Парсим параметры PR review
+                        while (i < args.size && args[i].startsWith("--")) {
+                            when (args[i]) {
+                                "--owner" -> {
+                                    if (i + 1 < args.size) {
+                                        owner = args[i + 1]
+                                        i += 2
+                                    } else {
+                                        throw IllegalArgumentException("--owner требует значение")
+                                    }
+                                }
+                                "--repo" -> {
+                                    if (i + 1 < args.size) {
+                                        repo = args[i + 1]
+                                        i += 2
+                                    } else {
+                                        throw IllegalArgumentException("--repo требует значение")
+                                    }
+                                }
+                                "--pr-number" -> {
+                                    if (i + 1 < args.size) {
+                                        prNumber = args[i + 1]
+                                        i += 2
+                                    } else {
+                                        throw IllegalArgumentException("--pr-number требует значение")
+                                    }
+                                }
+                                "--github-token" -> {
+                                    if (i + 1 < args.size) {
+                                        githubToken = args[i + 1]
+                                        i += 2
+                                    } else {
+                                        throw IllegalArgumentException("--github-token требует значение")
+                                    }
+                                }
+                                "--api-key", "-k" -> {
+                                    // api-key может быть указан отдельно, пропускаем его
+                                    if (i + 1 < args.size) {
+                                        apiKey = args[i + 1]
+                                        i += 2
+                                    } else {
+                                        throw IllegalArgumentException("--api-key требует значение")
+                                    }
+                                }
+                                else -> break
+                            }
+                        }
+                        
+                        if (owner != null && repo != null && prNumber != null && githubToken != null) {
+                            prReview = PrReviewConfig(owner, repo, prNumber, githubToken)
+                        } else {
+                            throw IllegalArgumentException("--pr-review требует --owner, --repo, --pr-number и --github-token")
+                        }
+                    }
                     else -> {
                         // Старый формат поддержки
                         if (projectPath == null && args[i].startsWith("/")) {
@@ -87,7 +168,7 @@ data class AppConfig(
                 }
             }
             
-            return ParsedArgs(apiKey, projectPath, helpCommand)
+            return ParsedArgs(apiKey, projectPath, helpCommand, prReview)
         }
     }
 }
