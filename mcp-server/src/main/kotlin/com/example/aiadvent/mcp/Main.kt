@@ -53,6 +53,7 @@ suspend fun runInteractiveMode(config: AppConfig) {
         // Инициализация обработчика команд
         val sessionContext = projectContext.toSessionContext()
         val helpHandler = HelpCommandHandler(services.toolExecutor, services.llmClient)
+        val supportService = services.supportService
         
         // Запуск интерактивного цикла
         printWelcomeMessage(projectContext.root.absolutePath)
@@ -62,10 +63,16 @@ suspend fun runInteractiveMode(config: AppConfig) {
             CommandProcessor.runInteractiveLoop(
                 System.`in`.bufferedReader(),
                 helpHandler,
+                supportService,
                 sessionContext
             )
         } else {
-            CommandProcessor.runConsoleLoop(console, helpHandler, sessionContext)
+            CommandProcessor.runConsoleLoop(
+                console,
+                helpHandler,
+                supportService,
+                sessionContext
+            )
         }
         
         println("\nMCP сервер остановлен.")
@@ -110,6 +117,7 @@ fun printWelcomeMessage(projectPath: String) {
     println("MCP сервер готов к работе!")
     println("Проект: $projectPath")
     println("Введите '/help <вопрос>' для получения справки о проекте")
+    println("Введите '/support <вопрос>' для вопросов о продукте (RAG + CRM)")
     println("Введите 'exit' для выхода")
     println("=".repeat(60) + "\n")
 }

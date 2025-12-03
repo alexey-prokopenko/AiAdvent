@@ -22,11 +22,12 @@ dependencies {
     
     testImplementation(kotlin("test"))
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.10.0")
 }
 
 tasks.test {
     useJUnitPlatform()
-    enabled = false  // Отключаем тесты пока они не реализованы
+    enabled = true
 }
 
 java {

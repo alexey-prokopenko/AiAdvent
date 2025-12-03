@@ -1,0 +1,90 @@
+{
+  "users": [
+    {
+      "id": "user1",
+      "email": "ivan.petrov@example.com",
+      "name": "Иван Петров",
+      "plan": "premium",
+      "status": "active"
+    },
+    {
+      "id": "user2",
+      "email": "maria.ivanova@example.com",
+      "name": "Мария Иванова",
+      "plan": "basic",
+      "status": "active"
+    },
+    {
+      "id": "user3",
+      "email": "alex.sidorov@example.com",
+      "name": "Алексей Сидоров",
+      "plan": "premium",
+      "status": "active"
+    }
+  ],
+  "tickets": [
+    {
+      "id": "ticket1",
+      "userId": "user1",
+      "title": "Проблема с авторизацией",
+      "description": "Не могу войти в систему. Получаю ошибку 'Invalid credentials' даже при правильном пароле.",
+      "status": "open",
+      "priority": "high",
+      "createdAt": "2024-01-15T10:30:00Z",
+      "updatedAt": "2024-01-15T10:30:00Z",
+      "tags": ["авторизация", "ошибка", "вход"],
+      "comments": [
+        {
+          "id": "comment1",
+          "userId": "user1",
+          "text": "Проблема все еще актуальна. Пытался сбросить пароль, но не помогло.",
+          "createdAt": "2024-01-15T11:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ticket2",
+      "userId": "user2",
+      "title": "Вопрос о тарифных планах",
+      "description": "Хочу узнать, какие функции доступны в premium плане?",
+      "status": "resolved",
+      "priority": "low",
+      "createdAt": "2024-01-10T14:20:00Z",
+      "updatedAt": "2024-01-10T15:00:00Z",
+      "tags": ["тарифы", "premium", "функции"],
+      "comments": []
+    },
+    {
+      "id": "ticket3",
+      "userId": "user1",
+      "title": "Ошибка при загрузке файлов",
+      "description": "При попытке загрузить файл больше 10MB получаю ошибку. В документации сказано, что лимит 50MB.",
+      "status": "in_progress",
+      "priority": "medium",
+      "createdAt": "2024-01-14T09:15:00Z",
+      "updatedAt": "2024-01-14T09:15:00Z",
+      "tags": ["загрузка", "файлы", "ошибка"],
+      "comments": [
+        {
+          "id": "comment2",
+          "userId": "support",
+          "text": "Проверяем проблему на нашей стороне. Возможно, это связано с настройками сервера.",
+          "createdAt": "2024-01-14T10:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ticket4",
+      "userId": "user3",
+      "title": "Не работает авторизация через Google",
+      "description": "Пытаюсь войти через Google аккаунт, но получаю ошибку 'OAuth error'. Обычная авторизация работает нормально.",
+      "status": "open",
+      "priority": "high",
+      "createdAt": "2024-01-16T08:45:00Z",
+      "updatedAt": "2024-01-16T08:45:00Z",
+      "tags": ["авторизация", "oauth", "google", "ошибка"],
+      "comments": []
+    }
+  ]
+}
+

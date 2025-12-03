@@ -36,3 +36,4 @@ abstract class ChatHistoryDatabase : RoomDatabase() {
     }
 }
 
+

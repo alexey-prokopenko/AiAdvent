@@ -33,6 +33,29 @@ object ProjectIndexer {
             println("⚠ project/docs/ не найден")
         }
         
+        // Индексация FAQ для поддержки продукта
+        // Пробуем несколько возможных путей
+        val faqFile = when {
+            File(projectRoot, "mcp-server/data/faq.md").exists() -> File(projectRoot, "mcp-server/data/faq.md")
+            File(projectRoot.parentFile, "mcp-server/data/faq.md").exists() -> File(projectRoot.parentFile, "mcp-server/data/faq.md")
+            File("mcp-server/data/faq.md").exists() -> File("mcp-server/data/faq.md")
+            else -> null
+        }
+        
+        if (faqFile != null && faqFile.exists()) {
+            println("Индексирую FAQ из: ${faqFile.absolutePath}")
+            documentIndexer.indexFile(faqFile, "faq.md")
+            println("✓ FAQ проиндексирован")
+            indexedFiles++
+        } else {
+            println("⚠ FAQ не найден. Пробовал:")
+            println("  - ${File(projectRoot, "mcp-server/data/faq.md").absolutePath}")
+            if (projectRoot.parentFile != null) {
+                println("  - ${File(projectRoot.parentFile, "mcp-server/data/faq.md").absolutePath}")
+            }
+            println("  - ${File("mcp-server/data/faq.md").absolutePath}")
+        }
+        
         return IndexingResult(success = true, indexedFiles = indexedFiles)
     }
 }
