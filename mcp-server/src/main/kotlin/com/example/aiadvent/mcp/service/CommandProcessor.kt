@@ -3,6 +3,7 @@ package com.example.aiadvent.mcp.service
 import com.example.aiadvent.mcp.core.SessionContext
 import com.example.aiadvent.mcp.help.HelpCommandHandler
 import com.example.aiadvent.mcp.support.ProductSupportService
+import com.example.aiadvent.mcp.tasks.TaskAssistantService
 import java.io.BufferedReader
 
 object CommandProcessor {
@@ -12,6 +13,7 @@ object CommandProcessor {
         input: String,
         helpHandler: HelpCommandHandler,
         supportService: ProductSupportService?,
+        taskAssistantService: TaskAssistantService?,
         sessionContext: SessionContext
     ): CommandResult {
         val trimmed = input.trim()
@@ -37,8 +39,25 @@ object CommandProcessor {
                     CommandResult.ProcessHelp(question)
                 }
             }
+            isTaskRequest(trimmed) -> {
+                CommandResult.ProcessTask(trimmed)
+            }
             else -> CommandResult.Unknown
         }
+    }
+    
+    /**
+     * Определяет, является ли запрос запросом о задачах
+     */
+    private fun isTaskRequest(input: String): Boolean {
+        val lower = input.lowercase()
+        val taskKeywords = listOf(
+            "задача", "задачи", "task", "tasks",
+            "покажи задачи", "создай задачу", "добавь задачу",
+            "приоритет", "priority", "рекомендац", "рекомендации",
+            "что делать", "первым", "срочн", "urgent", "high", "medium", "low"
+        )
+        return taskKeywords.any { lower.contains(it) }
     }
     
     private fun parseSupportCommand(input: String): String? {
@@ -60,6 +79,7 @@ object CommandProcessor {
         result: CommandResult,
         helpHandler: HelpCommandHandler,
         supportService: ProductSupportService?,
+        taskAssistantService: TaskAssistantService?,
         sessionContext: SessionContext
     ): String? {
         return when (result) {
@@ -85,6 +105,17 @@ object CommandProcessor {
                     null
                 }
             }
+            is CommandResult.ProcessTask -> {
+                if (taskAssistantService == null) {
+                    println("\nСервис управления задачами недоступен.\n")
+                    null
+                } else {
+                    println("\nОбработка запроса о задачах...")
+                    val answer = taskAssistantService.handleTaskRequest(result.question, sessionContext)
+                    println("\n$answer\n")
+                    null
+                }
+            }
             is CommandResult.AskQuestion -> {
                 println(result.question)
                 null
@@ -93,7 +124,7 @@ object CommandProcessor {
                 null
             }
             is CommandResult.Unknown -> {
-                println("Неизвестная команда. Используйте '/help <вопрос>', '/support <вопрос>' или 'exit'")
+                println("Неизвестная команда. Используйте '/help <вопрос>', '/support <вопрос>', запросы о задачах или 'exit'")
                 null
             }
             is CommandResult.Continue -> null
@@ -104,6 +135,7 @@ object CommandProcessor {
         reader: BufferedReader,
         helpHandler: HelpCommandHandler,
         supportService: ProductSupportService?,
+        taskAssistantService: TaskAssistantService?,
         sessionContext: SessionContext
     ) {
         var running = true
@@ -121,11 +153,11 @@ object CommandProcessor {
                     break
                 }
                 
-                val result = processCommand(input, helpHandler, supportService, sessionContext)
+                val result = processCommand(input, helpHandler, supportService, taskAssistantService, sessionContext)
                 if (result == CommandResult.Exit) {
                     running = false
                 } else {
-                    executeCommand(result, helpHandler, supportService, sessionContext)
+                    executeCommand(result, helpHandler, supportService, taskAssistantService, sessionContext)
                 }
             } catch (e: java.io.IOException) {
                 println("\nОшибка при чтении ввода: ${e.message}")
@@ -142,6 +174,7 @@ object CommandProcessor {
         console: java.io.Console,
         helpHandler: HelpCommandHandler,
         supportService: ProductSupportService?,
+        taskAssistantService: TaskAssistantService?,
         sessionContext: SessionContext
     ) {
         var running = true
@@ -149,11 +182,11 @@ object CommandProcessor {
         while (running) {
             val input = console.readLine("> ")?.trim() ?: break
             
-            val result = processCommand(input, helpHandler, supportService, sessionContext)
+            val result = processCommand(input, helpHandler, supportService, taskAssistantService, sessionContext)
             if (result == CommandResult.Exit) {
                 running = false
             } else {
-                executeCommand(result, helpHandler, supportService, sessionContext)
+                executeCommand(result, helpHandler, supportService, taskAssistantService, sessionContext)
             }
         }
     }
@@ -164,6 +197,7 @@ sealed class CommandResult {
     object Exit : CommandResult()
     data class ProcessHelp(val question: String) : CommandResult()
     data class ProcessSupport(val question: String, val userId: String? = null, val ticketId: String? = null) : CommandResult()
+    data class ProcessTask(val question: String) : CommandResult()
     data class AskQuestion(val question: String) : CommandResult()
     object Unknown : CommandResult()
 }

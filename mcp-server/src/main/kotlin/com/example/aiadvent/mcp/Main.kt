@@ -54,6 +54,7 @@ suspend fun runInteractiveMode(config: AppConfig) {
         val sessionContext = projectContext.toSessionContext()
         val helpHandler = HelpCommandHandler(services.toolExecutor, services.llmClient)
         val supportService = services.supportService
+        val taskAssistantService = services.taskAssistantService
         
         // Запуск интерактивного цикла
         printWelcomeMessage(projectContext.root.absolutePath)
@@ -64,6 +65,7 @@ suspend fun runInteractiveMode(config: AppConfig) {
                 System.`in`.bufferedReader(),
                 helpHandler,
                 supportService,
+                taskAssistantService,
                 sessionContext
             )
         } else {
@@ -71,6 +73,7 @@ suspend fun runInteractiveMode(config: AppConfig) {
                 console,
                 helpHandler,
                 supportService,
+                taskAssistantService,
                 sessionContext
             )
         }
@@ -118,6 +121,7 @@ fun printWelcomeMessage(projectPath: String) {
     println("Проект: $projectPath")
     println("Введите '/help <вопрос>' для получения справки о проекте")
     println("Введите '/support <вопрос>' для вопросов о продукте (RAG + CRM)")
+    println("Введите запрос о задачах для управления задачами")
     println("Введите 'exit' для выхода")
     println("=".repeat(60) + "\n")
 }
