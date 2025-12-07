@@ -2,6 +2,7 @@ package com.example.aiadvent.mcp.service
 
 import com.example.aiadvent.mcp.core.SessionContext
 import com.example.aiadvent.mcp.help.HelpCommandHandler
+import com.example.aiadvent.mcp.repository.RepositoryAnalysisService
 import com.example.aiadvent.mcp.support.ProductSupportService
 import com.example.aiadvent.mcp.tasks.TaskAssistantService
 import java.io.BufferedReader
@@ -14,6 +15,7 @@ object CommandProcessor {
         helpHandler: HelpCommandHandler,
         supportService: ProductSupportService?,
         taskAssistantService: TaskAssistantService?,
+        repositoryAnalysisService: RepositoryAnalysisService?,
         sessionContext: SessionContext
     ): CommandResult {
         val trimmed = input.trim()
@@ -23,6 +25,14 @@ object CommandProcessor {
         
         return when {
             trimmed.lowercase() == "exit" -> CommandResult.Exit
+            trimmed.lowercase().startsWith("/analyze") || trimmed.lowercase().startsWith("analyze") -> {
+                val repoUrl = parseAnalyzeCommand(trimmed)
+                if (repoUrl != null) {
+                    CommandResult.ProcessAnalyze(repoUrl)
+                } else {
+                    CommandResult.AskQuestion("Введите URL репозитория для анализа (например: /analyze owner/repo или /analyze https://github.com/owner/repo):")
+                }
+            }
             trimmed.lowercase().startsWith("/support") || trimmed.lowercase().startsWith("support") -> {
                 val question = parseSupportCommand(trimmed)
                 if (question != null) {
@@ -60,6 +70,21 @@ object CommandProcessor {
         return taskKeywords.any { lower.contains(it) }
     }
     
+    private fun parseAnalyzeCommand(input: String): String? {
+        var trimmed = input.trim()
+        if (trimmed.startsWith(">")) {
+            trimmed = trimmed.removePrefix(">").trim()
+        }
+        
+        val normalized = trimmed.removePrefix("/").trim()
+        if (!normalized.startsWith("analyze", ignoreCase = true)) {
+            return null
+        }
+        
+        val repoUrl = normalized.removePrefix("analyze").trim().removeSurrounding("\"", "\"")
+        return if (repoUrl.isEmpty()) null else repoUrl
+    }
+    
     private fun parseSupportCommand(input: String): String? {
         var trimmed = input.trim()
         if (trimmed.startsWith(">")) {
@@ -80,6 +105,7 @@ object CommandProcessor {
         helpHandler: HelpCommandHandler,
         supportService: ProductSupportService?,
         taskAssistantService: TaskAssistantService?,
+        repositoryAnalysisService: RepositoryAnalysisService?,
         sessionContext: SessionContext
     ): String? {
         return when (result) {
@@ -88,6 +114,16 @@ object CommandProcessor {
                 val answer = helpHandler.handleHelpCommand(result.question, sessionContext)
                 println("\n$answer\n")
                 null
+            }
+            is CommandResult.ProcessAnalyze -> {
+                if (repositoryAnalysisService == null) {
+                    println("\nСервис анализа репозиториев недоступен.\n")
+                    null
+                } else {
+                    val answer = repositoryAnalysisService.analyzeRepository(result.repoUrl, sessionContext)
+                    println("\n$answer\n")
+                    null
+                }
             }
             is CommandResult.ProcessSupport -> {
                 if (supportService == null) {
@@ -124,7 +160,7 @@ object CommandProcessor {
                 null
             }
             is CommandResult.Unknown -> {
-                println("Неизвестная команда. Используйте '/help <вопрос>', '/support <вопрос>', запросы о задачах или 'exit'")
+                println("Неизвестная команда. Используйте '/help <вопрос>', '/support <вопрос>', '/analyze <repo>', запросы о задачах или 'exit'")
                 null
             }
             is CommandResult.Continue -> null
@@ -136,6 +172,7 @@ object CommandProcessor {
         helpHandler: HelpCommandHandler,
         supportService: ProductSupportService?,
         taskAssistantService: TaskAssistantService?,
+        repositoryAnalysisService: RepositoryAnalysisService?,
         sessionContext: SessionContext
     ) {
         var running = true
@@ -153,11 +190,11 @@ object CommandProcessor {
                     break
                 }
                 
-                val result = processCommand(input, helpHandler, supportService, taskAssistantService, sessionContext)
+                val result = processCommand(input, helpHandler, supportService, taskAssistantService, repositoryAnalysisService, sessionContext)
                 if (result == CommandResult.Exit) {
                     running = false
                 } else {
-                    executeCommand(result, helpHandler, supportService, taskAssistantService, sessionContext)
+                    executeCommand(result, helpHandler, supportService, taskAssistantService, repositoryAnalysisService, sessionContext)
                 }
             } catch (e: java.io.IOException) {
                 println("\nОшибка при чтении ввода: ${e.message}")
@@ -175,6 +212,7 @@ object CommandProcessor {
         helpHandler: HelpCommandHandler,
         supportService: ProductSupportService?,
         taskAssistantService: TaskAssistantService?,
+        repositoryAnalysisService: RepositoryAnalysisService?,
         sessionContext: SessionContext
     ) {
         var running = true
@@ -182,11 +220,11 @@ object CommandProcessor {
         while (running) {
             val input = console.readLine("> ")?.trim() ?: break
             
-            val result = processCommand(input, helpHandler, supportService, taskAssistantService, sessionContext)
+            val result = processCommand(input, helpHandler, supportService, taskAssistantService, repositoryAnalysisService, sessionContext)
             if (result == CommandResult.Exit) {
                 running = false
             } else {
-                executeCommand(result, helpHandler, supportService, taskAssistantService, sessionContext)
+                executeCommand(result, helpHandler, supportService, taskAssistantService, repositoryAnalysisService, sessionContext)
             }
         }
     }
@@ -196,6 +234,7 @@ sealed class CommandResult {
     object Continue : CommandResult()
     object Exit : CommandResult()
     data class ProcessHelp(val question: String) : CommandResult()
+    data class ProcessAnalyze(val repoUrl: String) : CommandResult()
     data class ProcessSupport(val question: String, val userId: String? = null, val ticketId: String? = null) : CommandResult()
     data class ProcessTask(val question: String) : CommandResult()
     data class AskQuestion(val question: String) : CommandResult()

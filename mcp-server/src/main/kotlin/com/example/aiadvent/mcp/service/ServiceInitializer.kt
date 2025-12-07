@@ -7,6 +7,7 @@ import com.example.aiadvent.mcp.llm.LlmClient
 import com.example.aiadvent.mcp.mcp.GitBranchTool
 import com.example.aiadvent.mcp.mcp.GitHubTool
 import com.example.aiadvent.mcp.rag.*
+import com.example.aiadvent.mcp.repository.RepositoryAnalysisService
 import com.example.aiadvent.mcp.support.ProductSupportService
 import com.example.aiadvent.mcp.tasks.TaskAssistantService
 import java.io.File
@@ -20,7 +21,8 @@ data class InitializedServices(
     val llmClient: LlmClient,
     val crmRepository: CrmRepository,
     val supportService: ProductSupportService,
-    val taskAssistantService: TaskAssistantService
+    val taskAssistantService: TaskAssistantService,
+    val repositoryAnalysisService: RepositoryAnalysisService
 ) {
     fun close() {
         ollamaClient.close()
@@ -83,6 +85,9 @@ object ServiceInitializer {
         // 6. Инициализация сервиса управления задачами
         val taskAssistantService = TaskAssistantService(toolExecutor, llmClient)
         
+        // 7. Инициализация сервиса анализа репозиториев
+        val repositoryAnalysisService = RepositoryAnalysisService(toolExecutor, llmClient)
+        
         return InitializedServices(
             ollamaClient = ollamaClient,
             vectorDb = vectorDb,
@@ -92,7 +97,8 @@ object ServiceInitializer {
             llmClient = llmClient,
             crmRepository = crmRepository,
             supportService = supportService,
-            taskAssistantService = taskAssistantService
+            taskAssistantService = taskAssistantService,
+            repositoryAnalysisService = repositoryAnalysisService
         )
     }
 }
