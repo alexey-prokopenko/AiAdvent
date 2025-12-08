@@ -29,8 +29,10 @@ fun ChatScreen(
 ) {
     val messages by viewModel.messages.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val currentProvider by viewModel.currentProvider.collectAsState()
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
+    var showProviderMenu by remember { mutableStateOf(false) }
     
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -42,8 +44,46 @@ fun ChatScreen(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("AI Chat", fontSize = 20.sp, fontWeight = FontWeight.Bold) },
+                title = { 
+                    Column {
+                        Text("AI Chat", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (currentProvider == LLMProvider.OLLAMA) "Ollama (локально)" else "DeepSeek",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                        )
+                    }
+                },
                 actions = {
+                    Box {
+                        IconButton(onClick = { showProviderMenu = true }) {
+                            Text(
+                                text = if (currentProvider == LLMProvider.OLLAMA) "🖥️" else "☁️",
+                                fontSize = 20.sp
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showProviderMenu,
+                            onDismissRequest = { showProviderMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Ollama (локально)") },
+                                onClick = {
+                                    viewModel.switchProvider(LLMProvider.OLLAMA)
+                                    showProviderMenu = false
+                                },
+                                leadingIcon = { Text("🖥️") }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("DeepSeek (облако)") },
+                                onClick = {
+                                    viewModel.switchProvider(LLMProvider.DEEPSEEK)
+                                    showProviderMenu = false
+                                },
+                                leadingIcon = { Text("☁️") }
+                            )
+                        }
+                    }
                     IconButton(onClick = { viewModel.clearChat() }) {
                         Icon(Icons.Default.Clear, contentDescription = "Очистить чат")
                     }
