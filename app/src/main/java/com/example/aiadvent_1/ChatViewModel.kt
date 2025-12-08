@@ -7,14 +7,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-class ChatViewModel : ViewModel() {
+enum class LLMProvider {
+    DEEPSEEK,
+    OLLAMA
+}
+
+class ChatViewModel(
+    private val llmProvider: LLMProvider = LLMProvider.OLLAMA // По умолчанию используем Ollama
+) : ViewModel() {
     private val deepSeekService = DeepSeekService()
+    private val ollamaService = OllamaService()
     
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
     
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+    
+    private val _currentProvider = MutableStateFlow(llmProvider)
+    val currentProvider: StateFlow<LLMProvider> = _currentProvider.asStateFlow()
     
     fun sendMessage(message: String) {
         if (message.isBlank()) return
@@ -26,8 +37,11 @@ class ChatViewModel : ViewModel() {
 
         viewModelScope.launch {
             try {
-                // Передаем только текущее сообщение пользователя без истории
-                val response = deepSeekService.generateResponse(message)
+                // Выбираем сервис в зависимости от текущего провайдера
+                val response = when (_currentProvider.value) {
+                    LLMProvider.DEEPSEEK -> deepSeekService.generateResponse(message)
+                    LLMProvider.OLLAMA -> ollamaService.generateResponse(message)
+                }
                 val aiMessage = ChatMessage(response, false)
                 _messages.value = _messages.value + aiMessage
             } catch (e: Exception) {
@@ -41,5 +55,9 @@ class ChatViewModel : ViewModel() {
     
     fun clearChat() {
         _messages.value = emptyList()
+    }
+    
+    fun switchProvider(provider: LLMProvider) {
+        _currentProvider.value = provider
     }
 } 
