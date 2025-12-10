@@ -1,0 +1,23 @@
+[Unit]
+Description=Chat API Server with Local LLM
+After=network.target ollama.service
+Requires=ollama.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/chat-api
+ExecStart=/usr/bin/java -Xmx512m -Xms256m -jar /opt/chat-api/chat-api.jar
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+# Переменные окружения
+Environment="OLLAMA_URL=http://localhost:11434"
+Environment="PORT=8080"
+Environment="MODEL_NAME=tinyllama"
+Environment="HOST=0.0.0.0"
+
+[Install]
+WantedBy=multi-user.target

@@ -12,20 +12,19 @@ import retrofit2.http.Header
 import retrofit2.http.POST
 import java.util.concurrent.TimeUnit
 import android.util.Log
+import com.example.aiadvent_1.BuildConfig
 
 interface DeepSeekApi {
     @POST("v1/chat/completions")
     suspend fun createChatCompletion(
-        @Header("Authorization") authorization: String,
         @Header("Content-Type") contentType: String,
         @Body request: ChatCompletionRequest
     ): ChatCompletionResponse
 }
 
 class DeepSeekService {
-    private val apiKey = "sk-6cf38ad6d447491a91dd431618a5e150"
-    private val baseUrl = "https://api.deepseek.com/"
-    private val model = "deepseek-chat"
+    private val baseUrl = BuildConfig.CHAT_API_URL
+    private val model = "tinyllama" // Модель на VPS
     
     // Системный промпт с инструкциями для модели
     private val systemPrompt = """
@@ -68,7 +67,6 @@ class DeepSeekService {
                 )
                 
                 val response = api.createChatCompletion(
-                    authorization = "Bearer $apiKey",
                     contentType = "application/json",
                     request = request
                 )

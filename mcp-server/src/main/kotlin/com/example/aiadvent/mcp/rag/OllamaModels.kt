@@ -13,3 +13,39 @@ data class OllamaEmbeddingsResponse(
     val embedding: List<Double>
 )
 
+@Serializable
+data class OllamaChatMessage(
+    val role: String, // "system", "user", "assistant"
+    val content: String
+)
+
+@Serializable
+data class OllamaChatRequest(
+    val model: String,
+    val messages: List<OllamaChatMessage>,
+    val stream: Boolean = false,
+    val options: OllamaChatOptions? = null
+)
+
+@Serializable
+data class OllamaChatOptions(
+    val temperature: Double? = null,
+    val top_p: Double? = null,
+    val top_k: Int? = null,
+    val num_predict: Int? = null // max_tokens equivalent
+)
+
+@Serializable
+data class OllamaChatResponse(
+    val model: String,
+    val created_at: String,
+    val message: OllamaChatMessage,
+    val done: Boolean,
+    val total_duration: Long? = null,
+    val load_duration: Long? = null,
+    val prompt_eval_count: Int? = null,
+    val prompt_eval_duration: Long? = null,
+    val eval_count: Int? = null,
+    val eval_duration: Long? = null
+)
+

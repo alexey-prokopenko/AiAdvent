@@ -30,6 +30,49 @@
 ollama pull nomic-embed-text
 ```
 
+## Chat API сервер
+
+Проект включает HTTP API сервер для работы с локальной LLM через Ollama. Сервер предоставляет endpoint `/v1/chat/completions`, совместимый с форматом OpenAI/DeepSeek API.
+
+### Запуск Chat API сервера
+
+```bash
+cd mcp-server
+../gradlew runChatApi
+```
+
+Или через переменные окружения:
+
+```bash
+OLLAMA_URL=http://localhost:11434 PORT=8080 MODEL_NAME=tinyllama ../gradlew runChatApi
+```
+
+### Сборка JAR для развертывания
+
+```bash
+cd mcp-server
+../gradlew shadowJar
+```
+
+JAR файл будет создан в `build/libs/chat-api.jar`.
+
+### Развертывание на VPS
+
+Подробные инструкции по развертыванию на VPS см. в [deploy/README.md](deploy/README.md).
+
+### API Endpoints
+
+- `POST /v1/chat/completions` - Создание chat completion (совместимо с OpenAI/DeepSeek форматом)
+- `GET /v1/health` - Health check endpoint
+
+### Конфигурация
+
+Настраивается через переменные окружения:
+- `OLLAMA_URL` - URL Ollama сервера (по умолчанию: `http://localhost:11434`)
+- `PORT` - Порт HTTP сервера (по умолчанию: `8080`)
+- `MODEL_NAME` - Название модели Ollama (по умолчанию: `tinyllama`)
+- `HOST` - Хост для привязки (по умолчанию: `0.0.0.0`)
+
 ## Запуск
 
 ### Базовый запуск (текущий проект)

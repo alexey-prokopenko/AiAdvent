@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Разрешаем HTTP для вашего VPS IP адреса -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">46.17.40.87</domain>
+    </domain-config>
+    
+    <!-- Для разработки можно разрешить HTTP для localhost -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <domain includeSubdomains="true">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

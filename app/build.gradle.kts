@@ -21,13 +21,14 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
-        // BuildConfig для API ключей
+        // BuildConfig для API ключей и URL
         val localProperties = Properties()
         val localPropertiesFile = rootProject.file("local.properties")
         if (localPropertiesFile.exists()) {
             localProperties.load(FileInputStream(localPropertiesFile))
         }
         buildConfigField("String", "GEMINI_API_KEY", "\"${localProperties.getProperty("GEMINI_API_KEY", "")}\"")
+        buildConfigField("String", "CHAT_API_URL", "\"${localProperties.getProperty("CHAT_API_URL", "http://46.17.40.87:8080/")}\"")
     }
 
     buildTypes {
