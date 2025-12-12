@@ -32,7 +32,9 @@ data class OllamaChatOptions(
     val temperature: Double? = null,
     val top_p: Double? = null,
     val top_k: Int? = null,
-    val num_predict: Int? = null // max_tokens equivalent
+    val num_predict: Int? = null, // max_tokens equivalent
+    val num_ctx: Int? = null, // context window
+    val repeat_penalty: Double? = null
 )
 
 @Serializable

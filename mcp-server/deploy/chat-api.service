@@ -19,5 +19,19 @@ Environment="PORT=8080"
 Environment="MODEL_NAME=tinyllama"
 Environment="HOST=0.0.0.0"
 
+# Оптимизированные параметры модели для повышения точности ответов
+# Temperature: 0.3 - низкая для детерминированных, точных ответов
+# Max Tokens: 2048 - достаточно для структурированных ответов
+# Context Window: 4096 - стандартное окно контекста
+# Top P: 0.8 - умеренное разнообразие
+# Top K: 30 - ограниченный словарь для точности
+# Repeat Penalty: 1.15 - избегаем повторений
+Environment="TEMPERATURE=0.3"
+Environment="MAX_TOKENS=2048"
+Environment="CONTEXT_WINDOW=4096"
+Environment="TOP_P=0.8"
+Environment="TOP_K=30"
+Environment="REPEAT_PENALTY=1.15"
+
 [Install]
 WantedBy=multi-user.target

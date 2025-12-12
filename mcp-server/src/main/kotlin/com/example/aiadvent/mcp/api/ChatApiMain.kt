@@ -15,6 +15,13 @@ fun main(args: Array<String>) {
         println("  Порт: ${config.port}")
         println("  Модель: ${config.modelName}")
         println("  Хост: ${config.host}")
+        println("\nПараметры модели:")
+        println("  Temperature: ${config.temperature}")
+        println("  Max Tokens: ${config.maxTokens}")
+        println("  Context Window: ${config.contextWindow}")
+        println("  Top P: ${config.topP}")
+        println("  Top K: ${config.topK}")
+        println("  Repeat Penalty: ${config.repeatPenalty}")
         
         // Инициализация Ollama клиента
         val ollamaClient = OllamaClient(baseUrl = config.ollamaUrl)

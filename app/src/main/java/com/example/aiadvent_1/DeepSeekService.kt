@@ -37,7 +37,7 @@ class DeepSeekService {
     
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(50, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS) // Увеличено до 2 минут для LLM ответов
         .writeTimeout(30, TimeUnit.SECONDS)
         .addInterceptor(loggingInterceptor)
         .build()
@@ -63,7 +63,7 @@ class DeepSeekService {
                 val request = ChatCompletionRequest(
                     model = model,
                     messages = apiMessages,
-                    max_tokens = 2000
+                    max_tokens = 512  // Уменьшено для более быстрых ответов
                 )
                 
                 val response = api.createChatCompletion(

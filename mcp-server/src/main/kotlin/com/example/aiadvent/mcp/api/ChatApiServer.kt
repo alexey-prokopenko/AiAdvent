@@ -55,13 +55,17 @@ class ChatApiServer(
                             )
                         }
                         
-                        // Вызываем Ollama API
+                        // Вызываем Ollama API с параметрами из конфигурации (если не указаны в запросе)
                         val ollamaResponse = withContext(Dispatchers.IO) {
                             ollamaClient.chat(
                                 model = config.modelName,
                                 messages = ollamaMessages,
-                                maxTokens = request.max_tokens,
-                                temperature = request.temperature
+                                maxTokens = request.max_tokens ?: config.maxTokens,
+                                temperature = request.temperature ?: config.temperature,
+                                topP = config.topP,
+                                topK = config.topK,
+                                contextWindow = config.contextWindow,
+                                repeatPenalty = config.repeatPenalty
                             )
                         }
                         

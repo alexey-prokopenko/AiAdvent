@@ -66,19 +66,31 @@ class OllamaClient(
         model: String,
         messages: List<OllamaChatMessage>,
         maxTokens: Int? = null,
-        temperature: Double? = null
+        temperature: Double? = null,
+        topP: Double? = null,
+        topK: Int? = null,
+        contextWindow: Int? = null,
+        repeatPenalty: Double? = null
     ): OllamaChatResponse {
         try {
             val options = OllamaChatOptions(
                 temperature = temperature,
-                num_predict = maxTokens
+                top_p = topP,
+                top_k = topK,
+                num_predict = maxTokens,
+                num_ctx = contextWindow,
+                repeat_penalty = repeatPenalty
             )
+            
+            // Создаем options только если хотя бы один параметр задан
+            val hasOptions = temperature != null || topP != null || topK != null || 
+                           maxTokens != null || contextWindow != null || repeatPenalty != null
             
             val request = OllamaChatRequest(
                 model = model,
                 messages = messages,
                 stream = false,
-                options = if (maxTokens != null || temperature != null) options else null
+                options = if (hasOptions) options else null
             )
             
             val requestBody = json.encodeToString(request)
