@@ -9,6 +9,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,14 +28,19 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChatScreen(
     modifier: Modifier = Modifier,
-    viewModel: ChatViewModel = viewModel()
+    viewModel: ChatViewModel,
+    onFilePickerClick: () -> Unit = {},
+    onLoadLogsClick: () -> Unit = {}
 ) {
     val messages by viewModel.messages.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val isLoadingData by viewModel.isLoadingData.collectAsState()
     val currentProvider by viewModel.currentProvider.collectAsState()
+    val dataContext by viewModel.dataContext.collectAsState()
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
     var showProviderMenu by remember { mutableStateOf(false) }
+    var showDataMenu by remember { mutableStateOf(false) }
     
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -55,6 +63,56 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    // Индикатор загруженных данных
+                    dataContext?.let {
+                        DataContextIndicator(
+                            dataContext = it,
+                            onClear = { viewModel.clearData() }
+                        )
+                    }
+                    
+                    // Кнопка загрузки данных
+                    Box {
+                        IconButton(
+                            onClick = { showDataMenu = true },
+                            enabled = !isLoadingData
+                        ) {
+                            if (isLoadingData) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Default.Upload,
+                                    contentDescription = "Загрузить данные"
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = showDataMenu,
+                            onDismissRequest = { showDataMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Загрузить файл (CSV/JSON)") },
+                                onClick = {
+                                    onFilePickerClick()
+                                    showDataMenu = false
+                                },
+                                leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Загрузить логи приложения") },
+                                onClick = {
+                                    onLoadLogsClick()
+                                    showDataMenu = false
+                                },
+                                leadingIcon = { Text("📋") }
+                            )
+                        }
+                    }
+                    
+                    // Меню выбора провайдера
                     Box {
                         IconButton(onClick = { showProviderMenu = true }) {
                             Text(
@@ -84,6 +142,7 @@ fun ChatScreen(
                             )
                         }
                     }
+                    
                     IconButton(onClick = { viewModel.clearChat() }) {
                         Icon(Icons.Default.Clear, contentDescription = "Очистить чат")
                     }
@@ -131,6 +190,64 @@ fun ChatScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun DataContextIndicator(
+    dataContext: DataContext,
+    onClear: () -> Unit
+) {
+    Row(
+        modifier = Modifier.padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.padding(vertical = 4.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = when (dataContext.type) {
+                        DataType.CSV -> "📊 CSV"
+                        DataType.JSON -> "📄 JSON"
+                        DataType.LOGS -> "📋 Логи"
+                    },
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                Text(
+                    text = formatFileSize(dataContext.metadata.sizeBytes),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                )
+            }
+        }
+        IconButton(
+            onClick = onClear,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                Icons.Default.Delete,
+                contentDescription = "Очистить данные",
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
+
+private fun formatFileSize(bytes: Long): String {
+    return when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+        else -> "${bytes / 1024 / 1024} MB"
     }
 }
 
