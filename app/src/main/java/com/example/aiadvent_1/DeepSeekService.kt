@@ -22,15 +22,55 @@ interface DeepSeekApi {
     ): ChatCompletionResponse
 }
 
-class DeepSeekService {
+class DeepSeekService(private val userProfile: UserProfile? = null) {
     private val apiKey = "sk-6cf38ad6d447491a91dd431618a5e150"
     private val baseUrl = "https://api.deepseek.com/"
     private val model = "deepseek-chat"
     
-    // Системный промпт с инструкциями для модели
-    private val systemPrompt = """
+    // Базовый системный промпт
+    private val baseSystemPrompt = """
         Ты - полезный ассистент. Отвечай на вопросы пользователя дружелюбно и информативно.
     """.trimIndent()
+    
+    // Формирование персонализированного системного промпта
+    private fun buildPersonalizedSystemPrompt(): String {
+        if (userProfile == null) {
+            Log.d("DeepSeekService", "Профиль пользователя не загружен, используется базовый промпт")
+            return baseSystemPrompt
+        }
+        
+        val profile = userProfile
+        val sb = StringBuilder()
+        sb.append(baseSystemPrompt)
+        sb.append("\n\n")
+        sb.append("Информация о пользователе:\n")
+        sb.append("- Имя: ${profile.name}\n")
+        
+        if (profile.habits.isNotEmpty()) {
+            sb.append("- Привычки: ${profile.habits.joinToString(", ")}\n")
+        }
+        
+        sb.append("- Распорядок дня: просыпается в ${profile.dailyRoutine.wakeUpTime}, работает ${profile.dailyRoutine.workHours}, ложится спать в ${profile.dailyRoutine.bedtime}\n")
+        
+        if (profile.interests.isNotEmpty()) {
+            sb.append("- Интересы: ${profile.interests.joinToString(", ")}\n")
+        }
+        
+        sb.append("- Стиль общения: ${profile.preferences.communicationStyle}\n")
+        sb.append("- Предпочитаемая длина ответов: ${profile.preferences.responseLength}\n")
+        
+        sb.append("\n")
+        sb.append("Учитывай эту информацию при общении с пользователем. Адаптируй свои ответы под его интересы, привычки и предпочтения.")
+        
+        val personalizedPrompt = sb.toString()
+        Log.d("DeepSeekService", "Персонализированный system prompt создан для пользователя: ${profile.name}")
+        Log.d("DeepSeekService", "System prompt (первые 200 символов): ${personalizedPrompt.take(200)}...")
+        
+        return personalizedPrompt
+    }
+    
+    private val systemPrompt: String
+        get() = buildPersonalizedSystemPrompt()
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
         level = HttpLoggingInterceptor.Level.BODY

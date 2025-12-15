@@ -1,14 +1,25 @@
 package com.example.aiadvent_1
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-class ChatViewModel : ViewModel() {
-    private val deepSeekService = DeepSeekService()
+class ChatViewModel(application: Application) : AndroidViewModel(application) {
+    private val userProfileRepository = UserProfileRepository(application)
+    private val userProfile = userProfileRepository.loadUserProfile()
+    private val deepSeekService = DeepSeekService(userProfile)
+    
+    init {
+        if (userProfile != null) {
+            android.util.Log.d("ChatViewModel", "ChatViewModel инициализирован с профилем: ${userProfile.name}")
+        } else {
+            android.util.Log.w("ChatViewModel", "ChatViewModel инициализирован без профиля пользователя")
+        }
+    }
     
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
