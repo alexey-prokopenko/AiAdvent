@@ -1,20 +1,53 @@
 package com.example.aiadvent_1
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-class ChatViewModel : ViewModel() {
+class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val deepSeekService = DeepSeekService()
+    private val speechRecognitionManager = SpeechRecognitionManager(application)
+    
+    init {
+        // Настройка callbacks для распознавания речи
+        speechRecognitionManager.onResult = { text ->
+            android.util.Log.d("ChatViewModel", "Speech recognition result: $text")
+            sendMessage(text)
+        }
+        
+        speechRecognitionManager.onError = { error ->
+            android.util.Log.e("ChatViewModel", "Speech recognition error: $error")
+            viewModelScope.launch {
+                _recognitionError.value = error
+            }
+        }
+        
+        speechRecognitionManager.onListeningStateChanged = { isListening ->
+            viewModelScope.launch {
+                _isListening.value = isListening
+                if (!isListening) {
+                    // Сбрасываем ошибку при остановке прослушивания
+                    _recognitionError.value = null
+                }
+            }
+        }
+    }
     
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
     
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+    
+    private val _isListening = MutableStateFlow(false)
+    val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
+    
+    private val _recognitionError = MutableStateFlow<String?>(null)
+    val recognitionError: StateFlow<String?> = _recognitionError.asStateFlow()
     
     fun sendMessage(message: String) {
         if (message.isBlank()) return
@@ -41,5 +74,29 @@ class ChatViewModel : ViewModel() {
     
     fun clearChat() {
         _messages.value = emptyList()
+    }
+    
+    fun startVoiceInput() {
+        if (!speechRecognitionManager.isAvailable()) {
+            viewModelScope.launch {
+                _recognitionError.value = "Распознавание речи недоступно"
+            }
+            return
+        }
+        
+        if (_isListening.value) {
+            stopVoiceInput()
+        } else {
+            speechRecognitionManager.startListening()
+        }
+    }
+    
+    fun stopVoiceInput() {
+        speechRecognitionManager.stopListening()
+    }
+    
+    override fun onCleared() {
+        super.onCleared()
+        speechRecognitionManager.destroy()
     }
 } 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,16 +20,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.launch
+import androidx.lifecycle.ViewModelProvider
+import android.app.Application
+import androidx.compose.ui.platform.LocalContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
-    modifier: Modifier = Modifier,
-    viewModel: ChatViewModel = viewModel()
+    modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val application = context.applicationContext as Application
+    val viewModel: ChatViewModel = viewModel(
+        factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                return ChatViewModel(application) as T
+            }
+        }
+    )
     val messages by viewModel.messages.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val isListening by viewModel.isListening.collectAsState()
+    val recognitionError by viewModel.recognitionError.collectAsState()
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
     
@@ -68,7 +82,11 @@ fun ChatScreen(
                             inputText = ""
                         }
                     },
-                    isLoading = isLoading
+                    onVoiceClick = {
+                        viewModel.startVoiceInput()
+                    },
+                    isLoading = isLoading,
+                    isListening = isListening
                 )
             }
         }
@@ -88,6 +106,12 @@ fun ChatScreen(
             if (isLoading) {
                 item {
                     LoadingIndicator()
+                }
+            }
+            
+            if (recognitionError != null && recognitionError!!.isNotBlank()) {
+                item {
+                    ErrorMessage(message = recognitionError!!)
                 }
             }
         }
@@ -168,13 +192,39 @@ fun LoadingIndicator() {
     }
 }
 
+@Composable
+fun ErrorMessage(message: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.Start
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer
+            )
+        ) {
+            Text(
+                text = message,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(12.dp),
+                fontSize = 14.sp
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InputField(
     value: String,
     onValueChange: (String) -> Unit,
     onSendClick: () -> Unit,
-    isLoading: Boolean
+    onVoiceClick: () -> Unit,
+    isLoading: Boolean,
+    isListening: Boolean
 ) {
     Row(
         modifier = Modifier
@@ -187,8 +237,8 @@ fun InputField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.weight(1f),
-            placeholder = { Text("Введите сообщение...") },
-            enabled = !isLoading,
+            placeholder = { Text(if (isListening) "Слушаю..." else "Введите сообщение...") },
+            enabled = !isLoading && !isListening,
             maxLines = 4,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -198,11 +248,44 @@ fun InputField(
         
         Spacer(modifier = Modifier.width(8.dp))
         
+        // Кнопка микрофона
         FloatingActionButton(
-            onClick = onSendClick,
-            modifier = Modifier.size(56.dp)
+            onClick = onVoiceClick,
+            modifier = Modifier.size(56.dp),
+            containerColor = if (isListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
         ) {
-            Icon(Icons.Default.Send, contentDescription = "Отправить")
+            Icon(
+                Icons.Default.Mic,
+                contentDescription = if (isListening) "Остановить запись" else "Голосовой ввод",
+                tint = if (isListening) Color.White else MaterialTheme.colorScheme.onSecondary
+            )
+        }
+        
+        Spacer(modifier = Modifier.width(8.dp))
+        
+        // Кнопка отправки
+        FloatingActionButton(
+            onClick = {
+                if (!isLoading && !isListening && value.isNotBlank()) {
+                    onSendClick()
+                }
+            },
+            modifier = Modifier.size(56.dp),
+            containerColor = if (!isLoading && !isListening && value.isNotBlank()) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            }
+        ) {
+            Icon(
+                Icons.Default.Send,
+                contentDescription = "Отправить",
+                tint = if (!isLoading && !isListening && value.isNotBlank()) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
         }
     }
 } 
