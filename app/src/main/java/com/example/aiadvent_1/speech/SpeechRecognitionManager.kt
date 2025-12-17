@@ -1,4 +1,4 @@
-package com.example.aiadvent_1
+package com.example.aiadvent_1.speech
 
 import android.content.Context
 import android.content.Intent
@@ -108,11 +108,11 @@ class SpeechRecognitionManager(private val context: Context) {
             }
             
             override fun onRmsChanged(rmsdB: Float) {
-                // Можно использовать для визуализации уровня звука
+                // Can be used for audio level visualization
             }
             
             override fun onBufferReceived(buffer: ByteArray?) {
-                // Не используется
+                // Not used
             }
             
             override fun onEndOfSpeech() {
@@ -159,7 +159,7 @@ class SpeechRecognitionManager(private val context: Context) {
             }
             
             override fun onPartialResults(partialResults: Bundle?) {
-                // Можно использовать для отображения частичных результатов
+                // Can be used for displaying partial results
                 val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val text = matches?.firstOrNull() ?: ""
                 if (text.isNotBlank()) {
@@ -168,7 +168,7 @@ class SpeechRecognitionManager(private val context: Context) {
             }
             
             override fun onEvent(eventType: Int, params: Bundle?) {
-                // Не используется
+                // Not used
             }
         }
     }

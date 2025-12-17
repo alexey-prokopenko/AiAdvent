@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 import java.util.Properties
@@ -77,6 +78,17 @@ dependencies {
     // Compose dependencies
     implementation("androidx.compose.foundation:foundation:1.6.1")
     implementation("androidx.compose.material:material-icons-extended:1.6.1")
+    
+    // Room для баз данных
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+    
+    // Navigation Compose для многовкладочного интерфейса
+    implementation(libs.androidx.navigation.compose)
+    
+    // DataStore для настроек
+    implementation(libs.androidx.datastore.preferences)
     
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

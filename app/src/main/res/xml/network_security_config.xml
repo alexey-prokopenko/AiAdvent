@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Разрешаем cleartext (HTTP) для локальных адресов в режиме разработки -->
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- Android эмулятор: 10.0.2.2 указывает на host машину -->
+        <domain includeSubdomains="true">10.0.2.2</domain>
+        <!-- Localhost для физических устройств -->
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <!-- Локальная сеть (замените на IP вашего компьютера если нужно) -->
+        <domain includeSubdomains="true">192.168.1.0</domain>
+    </domain-config>
+    
+    <!-- Для всех остальных доменов используем безопасное соединение -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
